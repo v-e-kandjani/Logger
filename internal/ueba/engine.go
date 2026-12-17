@@ -18,26 +18,50 @@ type SIEMDispatcher interface {
 	DispatchDirectAlert(alert *models.SIEMAlert)
 }
 
+// Store defines the persistence operations required by the UEBA engine.
+type Store interface {
+	GetUEBAUserProfile(ctx context.Context, tenant, username string) (*models.UEBAUserProfile, error)
+	UpsertUEBAUserProfile(ctx context.Context, p *models.UEBAUserProfile) error
+	RecordUEBAAnomaly(ctx context.Context, a *models.UEBAAnomaly) error
+	DecayUEBARiskScores(ctx context.Context, decayFactor float64) error
+}
+
+const defaultProfilePersistCooldown = 15 * time.Second
+
 // Engine orchestrates User & Entity Behavior Analytics
 type Engine struct {
-	db             *postgres.DB
+	store          Store
 	temporal       *TemporalEvaluator
 	siemDispatcher SIEMDispatcher
 
 	// In-memory cache of active user profiles to avoid constant DB roundtrips on hot packet paths
-	cacheMu  sync.RWMutex
-	profiles map[string]*models.UEBAUserProfile // key: "tenant:username"
+	cacheMu         sync.RWMutex
+	profiles        map[string]*models.UEBAUserProfile // key: "tenant:username"
+	lastPersisted   map[string]time.Time               // per-profile DB upsert cooldown tracker
+	persistCooldown time.Duration
 
 	stopChan chan struct{}
+	stopOnce sync.Once
 }
 
-// NewEngine initializes the UEBA analytics engine
+// NewEngine initializes the UEBA analytics engine backed by PostgreSQL.
 func NewEngine(db *postgres.DB) *Engine {
+	var store Store
+	if db != nil {
+		store = db
+	}
+	return NewEngineWithStore(store)
+}
+
+// NewEngineWithStore initializes the UEBA analytics engine with a custom Store implementation.
+func NewEngineWithStore(store Store) *Engine {
 	return &Engine{
-		db:       db,
-		temporal: NewTemporalEvaluator(),
-		profiles: make(map[string]*models.UEBAUserProfile),
-		stopChan: make(chan struct{}),
+		store:           store,
+		temporal:        NewTemporalEvaluator(),
+		profiles:        make(map[string]*models.UEBAUserProfile),
+		lastPersisted:   make(map[string]time.Time),
+		persistCooldown: defaultProfilePersistCooldown,
+		stopChan:        make(chan struct{}),
 	}
 }
 
@@ -52,9 +76,11 @@ func (e *Engine) Start() {
 	log.Println("[UEBA] Behavioral Analytics & Dynamic Risk Scoring Engine active")
 }
 
-// Stop terminates background tickers
+// Stop terminates background tickers safely and idempotently
 func (e *Engine) Stop() {
-	close(e.stopChan)
+	e.stopOnce.Do(func() {
+		close(e.stopChan)
+	})
 }
 
 func (e *Engine) runDecayTicker() {
@@ -64,9 +90,12 @@ func (e *Engine) runDecayTicker() {
 	for {
 		select {
 		case <-ticker.C:
+			if e.store == nil {
+				continue
+			}
 			// Apply a 5% decay every 6 hours (~20% decay per 24 hours of clean activity)
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			if err := e.db.DecayUEBARiskScores(ctx, 0.95); err != nil {
+			if err := e.store.DecayUEBARiskScores(ctx, 0.95); err != nil {
 				log.Printf("[UEBA] Error running risk score decay: %v", err)
 			}
 			cancel()
@@ -90,18 +119,33 @@ func (e *Engine) ProcessEvent(ctx context.Context, tenant, username, sourceIP, d
 	}
 
 	key := fmt.Sprintf("%s:%s", tenant, username)
+	curGeo := ResolveIPGeo(sourceIP)
 
+	// Fast-path check for existing profile without blocking on DB I/O under lock.
 	e.cacheMu.RLock()
-	prof, found := e.profiles[key]
+	_, found := e.profiles[key]
 	e.cacheMu.RUnlock()
 
-	if !found {
-		// Attempt load from Postgres or initialize
-		dbProf, err := e.db.GetUEBAUserProfile(ctx, tenant, username)
-		if err == nil && dbProf != nil {
-			prof = dbProf
+	var loadedProf *models.UEBAUserProfile
+	if !found && e.store != nil {
+		if dbProf, err := e.store.GetUEBAUserProfile(ctx, tenant, username); err == nil && dbProf != nil {
+			loadedProf = dbProf
+		}
+	}
+
+	var anomalies []*models.UEBAAnomaly
+	var persistSnapshot *models.UEBAUserProfile
+
+	// Guard all profile reads, anomaly evaluations against cached state, mutations,
+	// and snapshot copying under cacheMu so concurrent pipeline workers never race.
+	e.cacheMu.Lock()
+	prof, exists := e.profiles[key]
+	isNew := false
+	if !exists {
+		isNew = true
+		if loadedProf != nil {
+			prof = loadedProf
 		} else {
-			geo := ResolveIPGeo(sourceIP)
 			now := eventTime
 			prof = &models.UEBAUserProfile{
 				TenantSlug:         tenant,
@@ -112,22 +156,19 @@ func (e *Engine) ProcessEvent(ctx context.Context, tenant, username, sourceIP, d
 				BaselineDailyEPS:   1.0,
 				TotalEvents:        0,
 				LastSeenIP:         sourceIP,
-				LastSeenCountry:    geo.Country,
-				LastSeenCity:       geo.City,
-				LastSeenLatitude:   geo.Latitude,
-				LastSeenLongitude:  geo.Longitude,
+				LastSeenCountry:    curGeo.Country,
+				LastSeenCity:       curGeo.City,
+				LastSeenLatitude:   curGeo.Latitude,
+				LastSeenLongitude:  curGeo.Longitude,
 				LastSeenAt:         &now,
 				FirstSeenAt:        now,
 				UpdatedAt:          now,
 			}
 		}
-		e.cacheMu.Lock()
 		e.profiles[key] = prof
-		e.cacheMu.Unlock()
 	}
 
 	// 1. Detect Impossible Travel / Geo-Velocity
-	curGeo := ResolveIPGeo(sourceIP)
 	if prof.LastSeenAt != nil && prof.LastSeenIP != "" && sourceIP != "" && prof.LastSeenIP != sourceIP {
 		diff := eventTime.Sub(*prof.LastSeenAt)
 		if diff > 0 && diff < 12*time.Hour {
@@ -139,7 +180,7 @@ func (e *Engine) ProcessEvent(ctx context.Context, tenant, username, sourceIP, d
 
 			dist := HaversineDistance(prof.LastSeenLatitude, prof.LastSeenLongitude, curGeo.Latitude, curGeo.Longitude)
 			if dist > 300 && velocity > 900 {
-				e.recordAnomaly(ctx, &models.UEBAAnomaly{
+				anomalies = append(anomalies, &models.UEBAAnomaly{
 					TenantSlug:  tenant,
 					Username:    username,
 					AnomalyType: "IMPOSSIBLE_TRAVEL",
@@ -169,7 +210,7 @@ func (e *Engine) ProcessEvent(ctx context.Context, tenant, username, sourceIP, d
 	if prof.LastSeenAt != nil {
 		dormantDuration := eventTime.Sub(*prof.LastSeenAt)
 		if dormantDuration > 30*24*time.Hour && prof.TotalEvents > 10 {
-			e.recordAnomaly(ctx, &models.UEBAAnomaly{
+			anomalies = append(anomalies, &models.UEBAAnomaly{
 				TenantSlug:  tenant,
 				Username:    username,
 				AnomalyType: "DORMANT_ACCOUNT",
@@ -190,16 +231,18 @@ func (e *Engine) ProcessEvent(ctx context.Context, tenant, username, sourceIP, d
 
 	// 3. Detect Suspicious Off-Hours Administrative Activity
 	isOffHours := e.temporal.IsOffHoursAccess(eventTime)
-	isAdminAction := strings.Contains(strings.ToLower(action), "admin") ||
-		strings.Contains(strings.ToLower(action), "sudo") ||
-		strings.Contains(strings.ToLower(message), "privilege") ||
-		strings.Contains(strings.ToLower(message), "useradd") ||
-		strings.Contains(strings.ToLower(message), "password")
+	lowerAction := strings.ToLower(action)
+	lowerMsg := strings.ToLower(message)
+	isAdminAction := strings.Contains(lowerAction, "admin") ||
+		strings.Contains(lowerAction, "sudo") ||
+		strings.Contains(lowerMsg, "privilege") ||
+		strings.Contains(lowerMsg, "useradd") ||
+		strings.Contains(lowerMsg, "password")
 
 	if isOffHours && isAdminAction {
 		isDrift, prob, driftDesc := e.temporal.EvaluateDrift(eventTime.Hour(), prof.HourlyHistogram, prof.TotalEvents)
 		if isDrift {
-			e.recordAnomaly(ctx, &models.UEBAAnomaly{
+			anomalies = append(anomalies, &models.UEBAAnomaly{
 				TenantSlug:  tenant,
 				Username:    username,
 				AnomalyType: "OFF_HOURS",
@@ -220,7 +263,7 @@ func (e *Engine) ProcessEvent(ctx context.Context, tenant, username, sourceIP, d
 		}
 	}
 
-	// Update in-memory and DB profile
+	// Update in-memory profile under lock
 	h := eventTime.Hour()
 	if h >= 0 && h < 24 {
 		prof.HourlyHistogram[h]++
@@ -235,30 +278,64 @@ func (e *Engine) ProcessEvent(ctx context.Context, tenant, username, sourceIP, d
 	prof.LastSeenAt = &now
 	prof.UpdatedAt = now
 
-	// Save profile to database asynchronously to avoid blocking packet pipeline
-	go func(p models.UEBAUserProfile) {
-		ctxTimeout, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_ = e.db.UpsertUEBAUserProfile(ctxTimeout, &p)
-	}(*prof)
+	// Rate-limit PostgreSQL profile upserts per identity to avoid flooding the DB under high EPS.
+	// Always persist immediately on first seen or when an anomaly was detected.
+	wallNow := time.Now()
+	lastFlush, flushed := e.lastPersisted[key]
+	if e.store != nil && (isNew || len(anomalies) > 0 || !flushed || wallNow.Sub(lastFlush) >= e.persistCooldown) {
+		e.lastPersisted[key] = wallNow
+		snap := *prof
+		lastSeenCopy := now
+		snap.LastSeenAt = &lastSeenCopy
+		if len(prof.UsualCIDRs) > 0 {
+			snap.UsualCIDRs = append([]string(nil), prof.UsualCIDRs...)
+		}
+		persistSnapshot = &snap
+	}
+	e.cacheMu.Unlock()
+
+	// Perform DB writes & SIEM dispatch outside cacheMu
+	for _, anomaly := range anomalies {
+		e.recordAnomaly(ctx, anomaly)
+	}
+
+	if persistSnapshot != nil {
+		go func(p *models.UEBAUserProfile) {
+			ctxTimeout, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = e.store.UpsertUEBAUserProfile(ctxTimeout, p)
+		}(persistSnapshot)
+	}
+}
+
+func ruleIDForAnomaly(anomalyType string) string {
+	switch anomalyType {
+	case "IMPOSSIBLE_TRAVEL":
+		return "UEBA-IMPOSSIBLE-TRAVEL"
+	case "OFF_HOURS":
+		return "UEBA-SUSPICIOUS-OFFHOURS-ADMIN"
+	case "DORMANT_ACCOUNT":
+		return "UEBA-DORMANT-ACCOUNT-REACTIVATION"
+	case "HIGH_RISK_THRESHOLD":
+		return "UEBA-USER-HIGH-RISK-THRESHOLD"
+	default:
+		return "UEBA-ANOMALY-" + anomalyType
+	}
 }
 
 func (e *Engine) recordAnomaly(ctx context.Context, a *models.UEBAAnomaly) {
 	if a.ID == uuid.Nil {
 		a.ID = uuid.New()
 	}
-	if err := e.db.RecordUEBAAnomaly(ctx, a); err != nil {
-		log.Printf("[UEBA] Error recording anomaly: %v", err)
+	if e.store != nil {
+		if err := e.store.RecordUEBAAnomaly(ctx, a); err != nil {
+			log.Printf("[UEBA] Error recording anomaly: %v", err)
+		}
 	}
 
 	// Dispatch SIEM Alert for High and Critical behavioral anomalies
 	if e.siemDispatcher != nil && (a.Severity == "HIGH" || a.Severity == "CRITICAL") {
-		ruleID := "UEBA-ANOMALY-" + a.AnomalyType
-		if a.AnomalyType == "IMPOSSIBLE_TRAVEL" {
-			ruleID = "UEBA-IMPOSSIBLE-TRAVEL"
-		} else if a.AnomalyType == "OFF_HOURS" {
-			ruleID = "UEBA-SUSPICIOUS-OFFHOURS-ADMIN"
-		}
+		ruleID := ruleIDForAnomaly(a.AnomalyType)
 
 		alert := &models.SIEMAlert{
 			ID:             uuid.New(),

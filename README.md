@@ -264,6 +264,12 @@ curl -O -J "http://localhost:8080/api/v1/archives/download?id=<ARCHIVE_ID>&type=
 - 🌐 [**Network Architecture & Port Specifications**](docs/PORT_SPECIFICATIONS.md) — Complete port matrix, database loopback isolation (PostgreSQL 5432 & ClickHouse 8123/9000), edge proxy daemon WAN egress, and firewall setup.
 - 🚀 [**Upgrade & Zero-Data-Loss Maintenance Guide**](UPGRADE.md) — 1-click web upgrades, automated pre-upgrade database snapshots, and rollback instructions.
 
+- **v1.11.1** (UEBA Concurrency Hardening, Write Coalescing & SIEM Rule Alignment):
+  - **Race-Free UEBA Event Processing (`internal/ueba/engine.go`)**: Guarded in-memory user profile reads, anomaly evaluations, updates, and deep snapshot copies under `cacheMu` while keeping PostgreSQL I/O and SIEM alert dispatch outside locks. Added double-checked cache insertion and idempotent `sync.Once` shutdown in `Stop()`.
+  - **Per-Identity Profile Upsert Cooldown (`internal/ueba/engine.go` & `internal/database/postgres/ueba.go`)**: Added a 15-second per-identity persistence cooldown (flushing immediately on first-seen and anomaly detection) and updated `UpsertUEBAUserProfile` to use `GREATEST(ueba_user_profiles.total_events, EXCLUDED.total_events)` for idempotent event accounting under high EPS.
+  - **SIEM Rule ID & Risk Factor Fixes (`internal/ueba/engine.go` & `internal/database/postgres/ueba.go`)**: Mapped `DORMANT_ACCOUNT` anomalies to catalog rule `UEBA-DORMANT-ACCOUNT-REACTIVATION`, computed initial `ueba_risk_scores.risk_level` dynamically from risk points, and capped `risk_factors` JSONB arrays at 8 items.
+  - **Concurrency & Detection Unit Tests (`internal/ueba/ueba_test.go`)**: Added `Store` interface and race-detector verified unit tests covering 16-worker concurrent ingestion, upsert cooldown coalescing, Impossible Travel, Dormant Account, and Off-Hours Admin SIEM rule dispatching.
+
 - **v1.11.0** (Phase R: User & Entity Behavior Analytics — UEBA):
   - **Dynamic Identity Baselining & Behavioral Models (`internal/models/ueba.go` & `internal/database/postgres/ueba.go`)**:
     - Machine learning & statistical baseline profiles (`ueba_user_profiles`) capturing first/last activity timestamps, aggregate event volumes, unique IP distributions, GeoIP coordinates (cities, countries, latitudes, longitudes), and 24-hour hourly activity histograms.

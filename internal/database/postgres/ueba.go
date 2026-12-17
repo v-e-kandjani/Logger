@@ -128,7 +128,7 @@ func (db *DB) UpsertUEBAUserProfile(ctx context.Context, p *models.UEBAUserProfi
 			typical_login_window = EXCLUDED.typical_login_window,
 			usual_cidrs = EXCLUDED.usual_cidrs,
 			baseline_daily_eps = EXCLUDED.baseline_daily_eps,
-			total_events = ueba_user_profiles.total_events + 1,
+			total_events = GREATEST(ueba_user_profiles.total_events, EXCLUDED.total_events),
 			hourly_histogram = EXCLUDED.hourly_histogram,
 			last_seen_ip = EXCLUDED.last_seen_ip,
 			last_seen_country = EXCLUDED.last_seen_country,
@@ -178,7 +178,16 @@ func (db *DB) RecordUEBAAnomaly(ctx context.Context, a *models.UEBAAnomaly) erro
 func (db *DB) addRiskPoints(ctx context.Context, tenant, username string, points int, factor string) error {
 	query := `
 		INSERT INTO ueba_risk_scores (tenant_slug, username, risk_score, risk_level, risk_factors, trend, active_anomalies, last_evaluated_at, updated_at)
-		VALUES ($1, $2, LEAST(100, $3), 'MEDIUM', jsonb_build_array($4::text), 'INCREASING', 1, NOW(), NOW())
+		VALUES (
+			$1, $2, LEAST(100, $3),
+			CASE
+				WHEN LEAST(100, $3) >= 80 THEN 'CRITICAL'
+				WHEN LEAST(100, $3) >= 60 THEN 'HIGH'
+				WHEN LEAST(100, $3) >= 30 THEN 'MEDIUM'
+				ELSE 'LOW'
+			END,
+			jsonb_build_array($4::text), 'INCREASING', 1, NOW(), NOW()
+		)
 		ON CONFLICT (tenant_slug, username) DO UPDATE SET
 			risk_score = LEAST(100, ueba_risk_scores.risk_score + $3),
 			risk_level = CASE
@@ -188,8 +197,8 @@ func (db *DB) addRiskPoints(ctx context.Context, tenant, username string, points
 				ELSE 'LOW'
 			END,
 			risk_factors = CASE
-				WHEN jsonb_array_length(ueba_risk_scores.risk_factors) > 8
-				THEN ueba_risk_scores.risk_factors || jsonb_build_array($4::text)
+				WHEN jsonb_array_length(ueba_risk_scores.risk_factors) >= 8
+				THEN (ueba_risk_scores.risk_factors - 0) || jsonb_build_array($4::text)
 				ELSE ueba_risk_scores.risk_factors || jsonb_build_array($4::text)
 			END,
 			trend = 'INCREASING',

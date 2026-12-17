@@ -253,6 +253,12 @@ Valtrivo LogSeal platformunu en son sürüme güncellemek için iki yöntem mevc
 - 🌐 [**Ağ Mimarisi ve Port Gereksinimleri**](docs/PORT_SPECIFICATIONS.tr.md) — Tam port matrisi, veritabanı loopback izolasyonu (PostgreSQL 5432 & ClickHouse 8123/9000), edge proxy daemon WAN çıkışı ve firewall kurulumu.
 - 🚀 [**Yükseltme ve Sıfır Veri Kaybı Bakım Kılavuzu**](UPGRADE.md) — Tek tıkla web güncellemeleri, otomatik yükseltme öncesi veritabanı anlık görüntüleri ve geri alma yönergeleri.
 
+- **v1.11.1** (UEBA Eşzamanlılık Sıkılaştırması, Yazma Birleştirme & SIEM Kural Hizalama):
+  - **Veri Yarışı (Data Race) Korumalı UEBA İşleme (`internal/ueba/engine.go`)**: Bellek içi kullanıcı profili okumaları, anomali kontrolleri, güncellemeler ve derin anlık görüntü (snapshot) kopyaları `cacheMu` kilidi altına alındı; PostgreSQL I/O ve SIEM alarm gönderimi kilit dışına taşındı. Çift kontrollü önbellek ekleme ve `sync.Once` ile idempotent `Stop()` eklendi.
+  - **Kimlik Bazlı Profil Yazma Bekleme Süresi (`internal/ueba/engine.go` & `internal/database/postgres/ueba.go`)**: Yüksek EPS altında PostgreSQL yazma yükünü azaltmak için kimlik başına 15 saniyelik yazma bekleme süresi eklendi (ilk görülmede ve anomali anında anında yazılır) ve `UpsertUEBAUserProfile` sorgusu `GREATEST(ueba_user_profiles.total_events, EXCLUDED.total_events)` ile idempotent hale getirildi.
+  - **SIEM Kural Kimliği & Risk Faktörü Düzeltmeleri (`internal/ueba/engine.go` & `internal/database/postgres/ueba.go`)**: `DORMANT_ACCOUNT` anomalileri katalog kuralı `UEBA-DORMANT-ACCOUNT-REACTIVATION` ile hizalandı; başlangıç `ueba_risk_scores.risk_level` değeri dinamik olarak puan üzerinden hesaplandı ve `risk_factors` JSONB dizisi en fazla 8 kayıtla sınırlandırıldı.
+  - **Eşzamanlılık ve Tespit Birim Testleri (`internal/ueba/ueba_test.go`)**: `Store` arayüzü ve `-race` uyumlu 16 iş parçacıklı eşzamanlılık, yazma birleştirme, İmkansız Seyahat, Uyuyan Hesap ve Mesai Dışı Yönetici SIEM kural testleri eklendi.
+
 - **v1.11.0** (Faz R: Kullanıcı & Varlık Davranış Analitiği — UEBA):
   - **Dinamik Kimlik Temel Profilleri & Davranış Modelleri (`internal/models/ueba.go` & `internal/database/postgres/ueba.go`)**:
     - Makine öğrenimi ve istatistiksel temel profiller (`ueba_user_profiles`); ilk/son etkinlik zamanları, toplam olay hacmi, benzersiz IP dağılımı, GeoIP koordinatları (şehir, ülke, enlem, boylam) ve 24 saatlik aktivite histogramları.
