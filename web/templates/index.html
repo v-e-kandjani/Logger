@@ -5,12 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Valtrivo LogSeal - Merkezi Log Yönetimi ve Zaman Damgalama</title>
     <link rel="icon" type="image/svg+xml" href="/static/images/favicon.svg">
-    <link rel="stylesheet" href="/static/css/tokens.css?v=1.12.1">
-    <link rel="stylesheet" href="/static/css/theme.css?v=1.12.1">
-    <link rel="stylesheet" href="/static/css/dashboard.css?v=1.12.1">
-    <link rel="stylesheet" href="/static/css/components.css?v=1.12.1">
-    <link rel="stylesheet" href="/static/css/endpoint.css?v=1.12.1">
-    <link rel="stylesheet" href="/static/css/reports.css?v=1.12.1">
+    <link rel="stylesheet" href="/static/css/tokens.css?v=1.13.0">
+    <link rel="stylesheet" href="/static/css/theme.css?v=1.13.0">
+    <link rel="stylesheet" href="/static/css/dashboard.css?v=1.13.0">
+    <link rel="stylesheet" href="/static/css/components.css?v=1.13.0">
+    <link rel="stylesheet" href="/static/css/endpoint.css?v=1.13.0">
+    <link rel="stylesheet" href="/static/css/reports.css?v=1.13.0">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
@@ -25,7 +25,7 @@
                     <img id="sidebar-brand-logo" src="/static/images/logo.svg" width="34" height="34" alt="Valtrivo LogSeal" style="display: block;">
                 </div>
                 <div class="brand-text">
-                    <h2>Valtrivo LogSeal <span class="badge badge-secondary" id="brand-version" style="font-size: 10px; font-weight: 600; vertical-align: middle;">v1.12.1</span></h2>
+                    <h2>Valtrivo LogSeal <span class="badge badge-secondary" id="brand-version" style="font-size: 10px; font-weight: 600; vertical-align: middle;">v1.13.0</span></h2>
                     <span style="font-size: 11px; color: var(--text-muted); display: block; margin-top: 2px;" data-i18n="app_subtitle">Merkezi Log Yönetimi ve Zaman Damgalama</span>
                     <span style="font-size: 10px; color: var(--accent); display: block; font-style: italic; margin-top: 2px;" data-i18n="app_tagline">“Her kayıt, zamanıyla kanıt.”</span>
                 </div>
@@ -2912,6 +2912,20 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
                     </div>
                 </div>
 
+                <!-- Offline GeoIP Database Status & Upload Strip -->
+                <div class="panel" style="margin-bottom: 16px; padding: 12px 18px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+                    <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                        <span style="font-size: 1.15rem;">🌍</span>
+                        <span style="font-weight: 600; font-size: 13px;" data-i18n="ueba_geoip_title">Çevrimdışı GeoIP Veritabanı</span>
+                        <span class="badge badge-secondary" id="ueba-geoip-status-badge" data-i18n="ueba_geoip_fallback">Yedek Mod (Fallback)</span>
+                        <span style="font-size: 11.5px; color: var(--text-muted);" id="ueba-geoip-detail" data-i18n="ueba_geoip_format_hint">CSV: cidr,country,city,latitude,longitude</span>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                        <input type="file" id="ueba-geoip-file" accept=".csv,text/csv" style="font-size: 11.5px; max-width: 220px;">
+                        <button class="btn btn-outline btn-sm" id="btn-ueba-geoip-upload" onclick="uploadUEBAGeoIPCSV()" data-i18n="ueba_geoip_upload_btn">⬆️ GeoIP CSV Yükle</button>
+                    </div>
+                </div>
+
                 <!-- 4 Executive KPI Cards -->
                 <div class="stats-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-bottom: 16px;">
                     <div class="stat-card">
@@ -3101,6 +3115,20 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
                     </div>
                 </div>
 
+                <!-- Offline GeoIP Database Status & Upload Strip -->
+                <div class="panel" style="margin-bottom: 16px; padding: 12px 18px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+                    <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                        <span style="font-size: 1.15rem;">🌍</span>
+                        <span style="font-weight: 600; font-size: 13px;" data-i18n="ueba_geoip_title">Çevrimdışı GeoIP Veritabanı</span>
+                        <span class="badge badge-secondary" id="ueba-geoip-status-badge" data-i18n="ueba_geoip_fallback">Yedek Mod (Fallback)</span>
+                        <span style="font-size: 11.5px; color: var(--text-muted);" id="ueba-geoip-detail" data-i18n="ueba_geoip_format_hint">CSV: cidr,country,city,latitude,longitude</span>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                        <input type="file" id="ueba-geoip-file" accept=".csv,text/csv" style="font-size: 11.5px; max-width: 220px;">
+                        <button class="btn btn-outline btn-sm" id="btn-ueba-geoip-upload" onclick="uploadUEBAGeoIPCSV()" data-i18n="ueba_geoip_upload_btn">⬆️ GeoIP CSV Yükle</button>
+                    </div>
+                </div>
+
                 <!-- 4 Executive KPI Cards -->
                 <div class="stats-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-bottom: 16px;">
                     <div class="stat-card">
@@ -3176,6 +3204,7 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
                                     <option value="OFF_HOURS" data-i18n="ueba_opt_off_hours">Mesai Dışı Yönetici Aktivitesi</option>
                                     <option value="DORMANT_ACCOUNT" data-i18n="ueba_opt_dormant">Uyuyan Hesap Canlanması</option>
                                     <option value="NEW_SUBNET" data-i18n="ueba_opt_new_subnet">Yeni Alt Ağdan Yetkili Erişim</option>
+                                    <option value="VOLUME_BURST" data-i18n="ueba_opt_volume_burst">Anormal Hacim Patlaması</option>
                                     <option value="HIGH_RISK_THRESHOLD" data-i18n="ueba_opt_high_risk">Kritik Risk Eşiği Aşımı</option>
                                 </select>
                                 <button class="btn btn-outline btn-sm" onclick="loadUEBAAnomalies(1)" style="font-size: 11px;">🔄 <span data-i18n="btn_refresh">Yenile</span></button>
@@ -4355,13 +4384,13 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
                 <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); margin-bottom: 20px;">
                     <div class="stat-card">
                         <div class="stat-header" data-i18n="upd_stat_installed_ver">Installed Version</div>
-                        <div class="stat-value" id="upd-current-version" style="font-size: 1.5rem;">v1.12.1</div>
+                        <div class="stat-value" id="upd-current-version" style="font-size: 1.5rem;">v1.13.0</div>
                         <div class="stat-sub">Valtrivo LogSeal Platform</div>
                     </div>
                     <div class="stat-card">
                         <div class="stat-header" data-i18n="upd_stat_installed_commit">Installed Commit</div>
-                        <div class="stat-value mono-code" id="upd-current-commit" style="font-size: 1.3rem;">3a43549</div>
-                        <div class="stat-sub" id="upd-build-date">Build: 2026-12-27</div>
+                        <div class="stat-value mono-code" id="upd-current-commit" style="font-size: 1.3rem;">143901f</div>
+                        <div class="stat-sub" id="upd-build-date">Build: 2026-12-28</div>
                     </div>
                     <div class="stat-card">
                         <div class="stat-header" data-i18n="upd_stat_repo">GitHub Repository</div>
@@ -7623,97 +7652,95 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
                     <div id="ar-isolation-status-card" class="panel" style="padding: 16px; margin-bottom: 16px; border-left: 4px solid var(--accent); background: rgba(255,255,255,0.02);">
                         <div style="display: flex; justify-content: space-between; align-items: center;">
                             <div>
-                                <div style="font-weight: 700; font-size: 14px; margin-bottom: 4px;" id="ar-iso-card-title">Ağ Durumu: Normal Bağlantı</div>
-                                <div style="font-size: 12px; color: var(--text-muted);" id="ar-iso-card-desc">Uç nokta tüm iç ve dış ağlara erişebilir durumdadır.</div>
+                                <div style="font-weight: 700; font-size: 14px; margin-bottom: 4px;" id="ar-iso-card-title" data-i18n="ar_iso_title">Ağ Durumu: Normal Bağlantı</div>
+                                <div style="font-size: 12px; color: var(--text-muted);" id="ar-iso-card-desc" data-i18n="ar_iso_desc">Uç nokta tüm iç ve dış ağlara erişebilir durumdadır.</div>
                             </div>
-                            <div id="ar-iso-card-pill"><span class="badge badge-success">BAĞLI / ONLINE</span></div>
+                            <div id="ar-iso-card-pill"><span class="badge badge-success" data-i18n="ar_iso_pill_online">ÇEVRİMİÇİ</span></div>
                         </div>
                     </div>
 
-                    <div style="background: rgba(59, 130, 246, 0.08); border: 1px solid rgba(59, 130, 246, 0.2); border-radius: 8px; padding: 14px; font-size: 12px; line-height: 1.6; margin-bottom: 16px;">
-                        ℹ️ <strong>EDR Ağ İzolasyonu Nasıl Çalışır?</strong>
-                        <br>İzolasyon uygulandığında uç noktanın yerel güvenlik duvarı kuralları (iptables, netsh veya pfctl) dinamik olarak güncellenir.
-                        LogSeal sunucusu ile olan güvenli telemetri, komut-kontrol kanalı ve yerel döngü (loopback) <strong>kesintisiz korunurken</strong>, diğer tüm gelen/giden ağ ve internet trafiği anında engellenir.
+                    <div style="background: rgba(59, 130, 246, 0.08); border: 1px solid rgba(59, 130, 246, 0.2); border-radius: 8px; padding: 14px; font-size: 12px; line-height: 1.6; margin-bottom: 16px;" data-i18n-html="ar_iso_info_html">
+                        ℹ️ <strong>EDR Ağ İzolasyonu Nasıl Çalışır?</strong><br>İzolasyon uygulandığında uç noktanın yerel güvenlik duvarı kuralları (iptables, netsh veya pfctl) dinamik olarak güncellenir. LogSeal sunucusu ile olan güvenli telemetri ve komut-kontrol kanalı <strong>kesintisiz korunurken</strong>, diğer tüm gelen/giden ağ trafiği anında engellenir.
                     </div>
 
                     <div style="margin-bottom: 16px;">
-                        <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">İzolasyon Nedeni / Açıklama:</label>
-                        <input type="text" id="ar-isolation-reason" class="form-control" style="width: 100%; font-size: 12px;" placeholder="Örn: SIEM Kuralı tetiklendi, fidye yazılımı yayılma şüphesi">
+                        <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;" data-i18n="ar_iso_reason_lbl">İzolasyon Nedeni / Açıklama:</label>
+                        <input type="text" id="ar-isolation-reason" class="form-control" style="width: 100%; font-size: 12px;" placeholder="Örn: SIEM kuralı tetiklendi, fidye yazılımı şüphesi" data-i18n-placeholder="ar_iso_reason_ph">
                     </div>
 
                     <div style="display: flex; gap: 10px;">
                         <button class="btn btn-danger" id="btn-ar-trigger-isolate" onclick="submitHostIsolation(true)">
-                            <i class="fas fa-shield-virus"></i> 🛡️ Uç Noktayı Ağdan İzole Et
+                            <i class="fas fa-shield-virus"></i> <span data-i18n="ar_btn_isolate">🛡️ Uç Noktayı Ağdan İzole Et</span>
                         </button>
                         <button class="btn btn-success" id="btn-ar-trigger-unisolate" onclick="submitHostIsolation(false)" style="display: none;">
-                            <i class="fas fa-unlock"></i> 🔓 İzolasyonu Kaldır (Ağ Erişimini Aç)
+                            <i class="fas fa-unlock"></i> <span data-i18n="ar_btn_unisolate">🔓 İzolasyonu Kaldır</span>
                         </button>
                     </div>
                 </div>
 
                 <!-- TAB 2: PROCESS TERMINATION -->
                 <div id="ar-pane-process" class="ar-tab-pane" style="display: none;">
-                    <div style="font-size: 12.5px; color: var(--text-muted); margin-bottom: 16px;">
-                        Uç noktada tespit edilen zararlı veya şüpheli süreçleri (process) uzaktan anında sonlandırın. PID veya süreç adı belirtebilirsiniz.
+                    <div style="font-size: 12.5px; color: var(--text-muted); margin-bottom: 16px;" data-i18n="ar_proc_intro">
+                        Uç noktada tespit edilen zararlı veya şüpheli süreçleri uzaktan anında sonlandırın. PID veya süreç adı belirtebilirsiniz.
                     </div>
 
                     <div style="display: grid; grid-template-columns: 1fr 2fr; gap: 14px; margin-bottom: 14px;">
                         <div>
-                            <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Süreç ID (PID):</label>
-                            <input type="number" id="ar-proc-pid" class="form-control" style="width: 100%; font-family: var(--font-mono); font-size: 12px;" placeholder="Örn: 4821">
+                            <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;" data-i18n="ar_proc_pid_lbl">Süreç ID (PID):</label>
+                            <input type="number" id="ar-proc-pid" class="form-control" style="width: 100%; font-family: var(--font-mono); font-size: 12px;" placeholder="4821">
                         </div>
                         <div>
-                            <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Süreç Adı (Process Name):</label>
-                            <input type="text" id="ar-proc-name" class="form-control" style="width: 100%; font-family: var(--font-mono); font-size: 12px;" placeholder="Örn: cryptominer, nc, mimikatz.exe">
+                            <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;" data-i18n="ar_proc_name_lbl">Süreç Adı:</label>
+                            <input type="text" id="ar-proc-name" class="form-control" style="width: 100%; font-family: var(--font-mono); font-size: 12px;" placeholder="cryptominer, nc, mimikatz.exe">
                         </div>
                     </div>
 
                     <div style="margin-bottom: 16px;">
                         <label style="display: flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer;">
                             <input type="checkbox" id="ar-proc-force" checked>
-                            <strong>Zorla Sonlandır (SIGKILL / Force Kill -9)</strong>
+                            <strong data-i18n="ar_proc_force_lbl">Zorla Sonlandır (SIGKILL / -9)</strong>
                         </label>
                     </div>
 
-                    <button class="btn btn-danger" onclick="submitProcessKill()">
-                        ⚡ Süreci Sonlandır (Kill Process)
+                    <button class="btn btn-danger" onclick="submitProcessKill()" data-i18n="ar_btn_kill_proc">
+                        ⚡ Süreci Sonlandır
                     </button>
                 </div>
 
                 <!-- TAB 3: FILE QUARANTINE -->
                 <div id="ar-pane-quarantine" class="ar-tab-pane" style="display: none;">
-                    <div style="font-size: 12.5px; color: var(--text-muted); margin-bottom: 16px;">
+                    <div style="font-size: 12.5px; color: var(--text-muted); margin-bottom: 16px;" data-i18n="ar_quar_intro">
                         Şüpheli veya zararlı dosyaları güvenli karantina dizinine taşıyın, SHA-256 özetini hesaplayın ve tüm yürütme/okuma izinlerini sıfırlayın.
                     </div>
 
                     <div style="margin-bottom: 14px;">
-                        <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Hedef Dosya Yolu (Absolute File Path):</label>
-                        <input type="text" id="ar-quarantine-path" class="form-control" style="width: 100%; font-family: var(--font-mono); font-size: 12px;" placeholder="Örn: /tmp/shell.elf veya C:\Windows\Temp\payload.exe">
+                        <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;" data-i18n="ar_quar_path_lbl">Hedef Dosya Yolu:</label>
+                        <input type="text" id="ar-quarantine-path" class="form-control" style="width: 100%; font-family: var(--font-mono); font-size: 12px;" placeholder="/tmp/shell.elf | C:\Windows\Temp\payload.exe">
                     </div>
 
                     <div style="margin-bottom: 16px;">
-                        <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Karantina Nedeni:</label>
-                        <input type="text" id="ar-quarantine-reason" class="form-control" style="width: 100%; font-size: 12px;" placeholder="Örn: Reverse shell şüphesi, izinsiz ikili dosya">
+                        <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;" data-i18n="ar_quar_reason_lbl">Karantina Nedeni:</label>
+                        <input type="text" id="ar-quarantine-reason" class="form-control" style="width: 100%; font-size: 12px;" placeholder="Örn: Ters kabuk şüphesi, izinsiz ikili dosya" data-i18n-placeholder="ar_quar_reason_ph">
                     </div>
 
-                    <button class="btn btn-warning" onclick="submitFileQuarantine()" style="margin-bottom: 20px;">
-                        ☣️ Dosyayı Karantinaya Al (Quarantine)
+                    <button class="btn btn-warning" onclick="submitFileQuarantine()" style="margin-bottom: 20px;" data-i18n="ar_btn_quarantine">
+                        ☣️ Dosyayı Karantinaya Al
                     </button>
 
-                    <h4 style="font-size: 13px; font-weight: 600; margin-bottom: 8px;">📋 Bu Uç Noktadaki Karantinaya Alınmış Dosyalar:</h4>
+                    <h4 style="font-size: 13px; font-weight: 600; margin-bottom: 8px;" data-i18n="ar_quar_list_title">📋 Bu Uç Noktadaki Karantinaya Alınmış Dosyalar:</h4>
                     <div class="table-container panel" style="padding: 0; max-height: 220px; overflow-y: auto;">
                         <table class="data-table" style="font-size: 11px;">
                             <thead>
                                 <tr>
-                                    <th>Orijinal Yol</th>
-                                    <th>Karantina Yolu</th>
+                                    <th data-i18n="ar_quar_th_orig">Orijinal Yol</th>
+                                    <th data-i18n="ar_quar_th_dest">Karantina Yolu</th>
                                     <th>SHA-256</th>
-                                    <th>Boyut</th>
-                                    <th>Tarih</th>
+                                    <th data-i18n="ar_quar_th_size">Boyut</th>
+                                    <th data-i18n="ar_quar_th_date">Tarih</th>
                                 </tr>
                             </thead>
                             <tbody id="ar-quarantine-tbody">
-                                <tr><td colspan="5" class="text-center" style="color: var(--text-muted); padding: 14px;">Karantina kayıtları yükleniyor...</td></tr>
+                                <tr><td colspan="5" class="text-center" style="color: var(--text-muted); padding: 14px;" data-i18n="ar_quar_loading">Karantina kayıtları yükleniyor...</td></tr>
                             </tbody>
                         </table>
                     </div>
@@ -7721,16 +7748,16 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
 
                 <!-- TAB 4: OSQUERY & LIVE FORENSIC SQL -->
                 <div id="ar-pane-osquery" class="ar-tab-pane" style="display: none;">
-                    <div style="font-size: 12.5px; color: var(--text-muted); margin-bottom: 12px;">
+                    <div style="font-size: 12.5px; color: var(--text-muted); margin-bottom: 12px;" data-i18n="ar_osq_intro">
                         Uç nokta üzerinde gerçek zamanlı adli SQL sorguları çalıştırın. Dinamik olarak soketleri, açık portları, çalışan süreçleri ve oturum açmış kullanıcıları anlık sorgulayın.
                     </div>
 
                     <div style="display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap;">
-                        <span style="font-size: 11px; color: var(--text-muted); align-self: center;">Örnek Adli Şablonlar:</span>
-                        <button class="btn btn-xs btn-outline" onclick="setOSQuery('SELECT * FROM listening_ports;')">🔌 Açık Portlar (Sockets)</button>
-                        <button class="btn btn-xs btn-outline" onclick="setOSQuery('SELECT * FROM processes;')">⚙️ Çalışan Süreçler (Processes)</button>
-                        <button class="btn btn-xs btn-outline" onclick="setOSQuery('SELECT * FROM logged_in_users;')">👤 Giriş Yapanlar (Users)</button>
-                        <button class="btn btn-xs btn-outline" onclick="setOSQuery('SELECT * FROM system_info;')">💻 Sistem Özeti (System Info)</button>
+                        <span style="font-size: 11px; color: var(--text-muted); align-self: center;" data-i18n="ar_osq_templates">Örnek Adli Şablonlar:</span>
+                        <button class="btn btn-xs btn-outline" onclick="setOSQuery('SELECT * FROM listening_ports;')" data-i18n="ar_osq_tpl_ports">🔌 Açık Portlar</button>
+                        <button class="btn btn-xs btn-outline" onclick="setOSQuery('SELECT * FROM processes;')" data-i18n="ar_osq_tpl_procs">⚙️ Çalışan Süreçler</button>
+                        <button class="btn btn-xs btn-outline" onclick="setOSQuery('SELECT * FROM logged_in_users;')" data-i18n="ar_osq_tpl_users">👤 Giriş Yapanlar</button>
+                        <button class="btn btn-xs btn-outline" onclick="setOSQuery('SELECT * FROM system_info;')" data-i18n="ar_osq_tpl_sys">💻 Sistem Özeti</button>
                     </div>
 
                     <div style="margin-bottom: 12px;">
@@ -7739,20 +7766,20 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
 
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
                         <div style="display: flex; gap: 8px; align-items: center;">
-                            <label style="font-size: 11px; font-weight: 600;">Zaman Aşımı:</label>
+                            <label style="font-size: 11px; font-weight: 600;" data-i18n="ar_osq_timeout">Zaman Aşımı:</label>
                             <select id="ar-osquery-timeout" class="form-control" style="font-size: 11px; width: 90px;">
-                                <option value="15">15 sn</option>
-                                <option value="30">30 sn</option>
-                                <option value="60">60 sn</option>
+                                <option value="15">15s</option>
+                                <option value="30">30s</option>
+                                <option value="60">60s</option>
                             </select>
                         </div>
                         <button class="btn btn-primary" id="btn-ar-run-osquery" onclick="submitOSQuery()">
-                            <i class="fas fa-play"></i> ⚡ Sorguyu Çalıştır (Execute SQL)
+                            <i class="fas fa-play"></i> <span data-i18n="ar_osq_run">⚡ Sorguyu Çalıştır</span>
                         </button>
                     </div>
 
-                    <div style="font-size: 11px; font-weight: 600; color: var(--text-muted); margin-bottom: 4px;">Sorgu Çıktısı (Adli Sonuçlar):</div>
-                    <pre id="ar-osquery-result" style="background: #0d1117; color: #3fb950; font-family: var(--font-mono); font-size: 11.5px; padding: 12px; border-radius: 6px; max-height: 240px; overflow-y: auto; border: 1px solid rgba(255,255,255,0.1); white-space: pre-wrap;">(Sorgu bekleniyor... Sonuçlar burada görüntülenecektir)</pre>
+                    <div style="font-size: 11px; font-weight: 600; color: var(--text-muted); margin-bottom: 4px;" data-i18n="ar_osq_output_lbl">Sorgu Çıktısı (Adli Sonuçlar):</div>
+                    <pre id="ar-osquery-result" style="background: #0d1117; color: #3fb950; font-family: var(--font-mono); font-size: 11.5px; padding: 12px; border-radius: 6px; max-height: 240px; overflow-y: auto; border: 1px solid rgba(255,255,255,0.1); white-space: pre-wrap;" data-i18n="ar_osq_waiting">(Sorgu bekleniyor... Sonuçlar burada görüntülenecektir)</pre>
                 </div>
             </div>
             <div class="modal-footer" style="padding: 12px 20px; display: flex; justify-content: flex-end; border-top: 1px solid var(--border-color); flex-shrink: 0;">
@@ -8634,8 +8661,8 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
         </div>
     </div>
 
-    <script src="/static/js/marked.min.js?v=1.12.1"></script>
-    <script src="/static/js/translations.js?v=1.12.1"></script>
-    <script src="/static/js/app.js?v=1.12.1"></script>
+    <script src="/static/js/marked.min.js?v=1.13.0"></script>
+    <script src="/static/js/translations.js?v=1.13.0"></script>
+    <script src="/static/js/app.js?v=1.13.0"></script>
 </body>
 </html>

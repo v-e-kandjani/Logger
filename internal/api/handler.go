@@ -391,6 +391,8 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/ueba/anomalies", h.requireAuth(h.handleUEBAAnomalies))
 	mux.HandleFunc("/api/v1/ueba/simulate", h.requireAuth(h.handleUEBASimulate))
 	mux.HandleFunc("/api/v1/ueba/reset-risk", h.requireAuth(h.handleUEBAResetRisk))
+	mux.HandleFunc("/api/v1/ueba/geoip/status", h.requireAuth(h.handleUEBAGeoIPStatus))
+	mux.HandleFunc("/api/v1/ueba/geoip/upload", h.requireAuth(h.handleUEBAGeoIPUpload))
 
 	mux.HandleFunc("/api/v1/endpoint/tasks", h.requireAuth(h.handleEndpointTasks))
 	mux.HandleFunc("/api/v1/endpoint/tasks/", h.requireAuth(h.handleEndpointTaskDetail))

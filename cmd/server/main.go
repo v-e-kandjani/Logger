@@ -250,15 +250,19 @@ func main() {
 
 	// Initialize User & Entity Behavior Analytics (UEBA) Engine (Phase R)
 	uebaEngine := ueba.NewEngine(pgDB)
-	if cfg.UEBA.GeoIPDBPath != "" {
-		if geoRes, err := ueba.LoadCSVGeoResolver(cfg.UEBA.GeoIPDBPath); err != nil {
-			log.Printf("[UEBA] Warning loading GeoIP DB (%s): %v — falling back to deterministic GeoIP", cfg.UEBA.GeoIPDBPath, err)
+	geoipPath := cfg.UEBA.GeoIPDBPath
+	if geoipPath == "" {
+		geoipPath = dbSettings["ueba_geoip_db_path"]
+	}
+	if geoipPath != "" {
+		if geoRes, err := ueba.LoadCSVGeoResolver(geoipPath); err != nil {
+			log.Printf("[UEBA] Warning loading GeoIP DB (%s): %v — falling back to deterministic GeoIP", geoipPath, err)
 		} else {
-			uebaEngine.SetGeoResolver(geoRes)
-			log.Printf("[UEBA] Offline GeoIP database loaded (%d CIDR entries) from %s", geoRes.EntryCount(), cfg.UEBA.GeoIPDBPath)
+			uebaEngine.SetGeoResolverWithSource(geoRes, geoipPath)
+			log.Printf("[UEBA] Offline GeoIP database loaded (%d CIDR entries) from %s", geoRes.EntryCount(), geoipPath)
 		}
 	} else {
-		log.Println("[UEBA] GeoIP DB not configured (set UEBA_GEOIP_DB or ueba.geoip_db_path); using deterministic fallback GeoIP")
+		log.Println("[UEBA] GeoIP DB not configured (set UEBA_GEOIP_DB or upload via UEBA console); using deterministic fallback GeoIP")
 	}
 	uebaEngine.SetSIEMDispatcher(siemEngine)
 	uebaEngine.Start()

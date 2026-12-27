@@ -405,7 +405,7 @@
             Default Admin: <strong>admin</strong> &bull; Password: <strong>admin5651!</strong>
         </div>
 
-        <div class="login-footer">
+        <div class="login-footer" id="login-footer-text">
             Valtrivo &bull; 5651 Uyumlu Güvenli Arşivleme & RFC 3161 Zaman Damgası
         </div>
     </div>
@@ -437,14 +437,15 @@
             const username = document.getElementById('username').value.trim();
             const password = document.getElementById('password').value;
 
+            const t = loginTexts[currentLoginLang] || loginTexts.tr;
             if (!username || !password) {
-                showError('Please enter both username and password.');
+                showError(t.errEmpty);
                 return;
             }
 
             btn.disabled = true;
             spinner.style.display = 'block';
-            btnText.textContent = 'Verifying credentials...';
+            btnText.textContent = t.verifying;
 
             try {
                 const res = await fetch('/api/v1/auth/login', {
@@ -455,7 +456,7 @@
 
                 const data = await res.json();
                 if (!res.ok) {
-                    throw new Error(data.error || 'Authentication failed. Please verify credentials.');
+                    throw new Error(data.error || t.errAuthFailed);
                 }
 
                 if (data.mfa_required) {
@@ -466,14 +467,14 @@
                     mfaForm.style.display = 'block';
                     btn.disabled = false;
                     spinner.style.display = 'none';
-                    btnText.textContent = 'Authenticate';
+                    btnText.textContent = t.btnText;
                     mfaCodeInput.value = '';
                     mfaCodeInput.focus();
                     return;
                 }
 
                 // Success
-                btnText.textContent = 'Access Granted. Redirecting...';
+                btnText.textContent = t.granted;
                 setTimeout(() => {
                     window.location.href = '/';
                 }, 400);
@@ -481,7 +482,7 @@
                 showError(err.message);
                 btn.disabled = false;
                 spinner.style.display = 'none';
-                btnText.textContent = currentLoginLang === 'tr' ? 'Giriş Yap ve Platforma Eriş' : 'Authenticate & Enter Platform';
+                btnText.textContent = t.btnText;
             }
         });
 
@@ -490,15 +491,16 @@
             e.preventDefault();
             errorBox.style.display = 'none';
 
+            const t = loginTexts[currentLoginLang] || loginTexts.tr;
             const code = isRecoveryMode ? mfaRecoveryInput.value.trim() : mfaCodeInput.value.trim();
             if (!code) {
-                showError(isRecoveryMode ? 'Lütfen kurtarma kodunu girin.' : 'Lütfen 6 haneli doğrulama kodunu girin.');
+                showError(isRecoveryMode ? t.errRecoveryEmpty : t.errMfaEmpty);
                 return;
             }
 
             btnMfa.disabled = true;
             mfaSpinner.style.display = 'block';
-            btnMfaText.textContent = currentLoginLang === 'tr' ? 'Kod Doğrulanıyor...' : 'Verifying MFA Code...';
+            btnMfaText.textContent = t.mfaVerifying;
 
             try {
                 const res = await fetch('/api/v1/auth/login/mfa', {
@@ -512,10 +514,10 @@
 
                 const data = await res.json();
                 if (!res.ok) {
-                    throw new Error(data.error || 'Doğrulama kodu geçersiz.');
+                    throw new Error(data.error || t.errMfaInvalid);
                 }
 
-                btnMfaText.textContent = currentLoginLang === 'tr' ? 'Doğrulandı. Yönlendiriliyor...' : 'Verified. Redirecting...';
+                btnMfaText.textContent = t.mfaGranted;
                 setTimeout(() => {
                     window.location.href = '/';
                 }, 400);
@@ -523,20 +525,21 @@
                 showError(err.message);
                 btnMfa.disabled = false;
                 mfaSpinner.style.display = 'none';
-                btnMfaText.textContent = currentLoginLang === 'tr' ? 'Doğrula ve Giriş Yap' : 'Verify & Enter';
+                btnMfaText.textContent = t.mfaBtn;
             }
         });
 
         // Toggle Recovery Code Mode
         toggleRecovery.addEventListener('click', () => {
+            const t = loginTexts[currentLoginLang] || loginTexts.tr;
             isRecoveryMode = !isRecoveryMode;
             document.getElementById('mfa-totp-group').style.display = isRecoveryMode ? 'none' : 'block';
             document.getElementById('mfa-recovery-group').style.display = isRecoveryMode ? 'block' : 'none';
             if (isRecoveryMode) {
-                toggleRecovery.textContent = currentLoginLang === 'tr' ? '6 Haneli Authenticator Kodu Kullan' : 'Use 6-digit Authenticator Code';
+                toggleRecovery.textContent = t.mfaUseTotp;
                 mfaRecoveryInput.focus();
             } else {
-                toggleRecovery.textContent = currentLoginLang === 'tr' ? 'Yedek Kurtarma Kodu Kullan' : 'Use Backup Recovery Code';
+                toggleRecovery.textContent = t.mfaUseRecovery;
                 mfaCodeInput.focus();
             }
         });
@@ -562,12 +565,28 @@
                 title: "Giriş Yap | Valtrivo LogSeal",
                 sub: "Merkezi Log Yönetimi ve Zaman Damgalama",
                 tagline: "“Her kayıt, zamanıyla kanıt.”",
-                username: "Kullanıcı Adı (Username)",
-                password: "Parola (Password)",
-                btnText: "Giriş Yap ve Platforma Eriş",
+                username: "Kullanıcı Adı",
+                password: "Parola",
+                btnText: "Giriş Yap",
                 verifying: "Kimlik doğrulanıyor...",
                 granted: "Giriş Başarılı. Yönlendiriliyor...",
-                errEmpty: "Lütfen kullanıcı adı ve parolanızı girin."
+                errEmpty: "Lütfen kullanıcı adı ve parolanızı girin.",
+                errAuthFailed: "Kimlik doğrulama başarısız. Bilgilerinizi kontrol edin.",
+                mfaTitle: "İki Aşamalı Doğrulama (MFA)",
+                mfaDesc: "Lütfen Authenticator uygulamanızdaki 6 haneli kodu girin:",
+                mfaCodeLabel: "6 Haneli Doğrulama Kodu",
+                mfaRecoveryLabel: "Yedek Kurtarma Kodu",
+                mfaBtn: "Doğrula ve Giriş Yap",
+                mfaVerifying: "Kod Doğrulanıyor...",
+                mfaGranted: "Doğrulandı. Yönlendiriliyor...",
+                mfaUseRecovery: "Yedek Kurtarma Kodu Kullan",
+                mfaUseTotp: "6 Haneli Authenticator Kodu Kullan",
+                mfaBack: "← Parola Adımına Geri Dön",
+                errMfaEmpty: "Lütfen 6 haneli doğrulama kodunu girin.",
+                errRecoveryEmpty: "Lütfen kurtarma kodunu girin.",
+                errMfaInvalid: "Doğrulama kodu geçersiz.",
+                demoCredsHtml: "Varsayılan Yönetici: <strong>admin</strong> &bull; Parola: <strong>admin5651!</strong>",
+                footer: "Valtrivo • 5651 Uyumlu Güvenli Arşivleme & RFC 3161 Zaman Damgası"
             },
             en: {
                 title: "Login | Valtrivo LogSeal",
@@ -575,10 +594,26 @@
                 tagline: "“Every record, proven by time.”",
                 username: "Username",
                 password: "Password",
-                btnText: "Authenticate & Enter Platform",
+                btnText: "Sign In",
                 verifying: "Verifying credentials...",
                 granted: "Access Granted. Redirecting...",
-                errEmpty: "Please enter both username and password."
+                errEmpty: "Please enter both username and password.",
+                errAuthFailed: "Authentication failed. Please verify credentials.",
+                mfaTitle: "Two-Factor Authentication (MFA)",
+                mfaDesc: "Please enter the 6-digit code from your authenticator app:",
+                mfaCodeLabel: "6-Digit Verification Code",
+                mfaRecoveryLabel: "Backup Recovery Code",
+                mfaBtn: "Verify & Sign In",
+                mfaVerifying: "Verifying MFA Code...",
+                mfaGranted: "Verified. Redirecting...",
+                mfaUseRecovery: "Use Backup Recovery Code",
+                mfaUseTotp: "Use 6-Digit Authenticator Code",
+                mfaBack: "← Back to Password Step",
+                errMfaEmpty: "Please enter the 6-digit verification code.",
+                errRecoveryEmpty: "Please enter your backup recovery code.",
+                errMfaInvalid: "Invalid verification code.",
+                demoCredsHtml: "Default Admin: <strong>admin</strong> &bull; Password: <strong>admin5651!</strong>",
+                footer: "Valtrivo • Law No. 5651 Compliant Archival & RFC 3161 Timestamping"
             }
         };
 
@@ -604,6 +639,18 @@
             if (!btn.disabled) {
                 btnText.textContent = t.btnText;
             }
+            document.getElementById('mfa-title-text').textContent = t.mfaTitle;
+            document.getElementById('mfa-desc-text').textContent = t.mfaDesc;
+            document.getElementById('mfa-code-label').textContent = t.mfaCodeLabel;
+            document.getElementById('mfa-recovery-label').textContent = t.mfaRecoveryLabel;
+            if (!btnMfa.disabled) {
+                btnMfaText.textContent = t.mfaBtn;
+            }
+            toggleRecovery.textContent = isRecoveryMode ? t.mfaUseTotp : t.mfaUseRecovery;
+            mfaBackBtn.textContent = t.mfaBack;
+            if (demoCredsBox) demoCredsBox.innerHTML = t.demoCredsHtml;
+            const footerEl = document.getElementById('login-footer-text');
+            if (footerEl) footerEl.textContent = t.footer;
 
             const btnTr = document.getElementById('lang-btn-tr');
             const btnEn = document.getElementById('lang-btn-en');

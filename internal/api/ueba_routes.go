@@ -1,9 +1,15 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
+
+	"github.com/syslog-platform/logger/internal/ueba"
 )
 
 // handleUEBAStats returns aggregate KPI metrics for UEBA dashboard
@@ -176,5 +182,80 @@ func (h *Handler) handleUEBAResetRisk(w http.ResponseWriter, r *http.Request) {
 		"status":   "success",
 		"username": req.Username,
 		"message":  "Risk score successfully reset to 0",
+	})
+}
+
+// handleUEBAGeoIPStatus returns active offline GeoIP resolver mode and entry count
+func (h *Handler) handleUEBAGeoIPStatus(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if h.uebaEngine == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "UEBA engine not initialized"})
+		return
+	}
+	writeJSON(w, http.StatusOK, h.uebaEngine.GeoIPStatus())
+}
+
+// handleUEBAGeoIPUpload validates and hot-reloads an offline CIDR GeoIP CSV database
+func (h *Handler) handleUEBAGeoIPUpload(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if h.uebaEngine == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "UEBA engine not initialized"})
+		return
+	}
+
+	// Limit upload to 32 MB
+	r.Body = http.MaxBytesReader(w, r.Body, 32<<20)
+	if err := r.ParseMultipartForm(32 << 20); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "failed parsing multipart upload: " + err.Error()})
+		return
+	}
+
+	file, _, err := r.FormFile("file")
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "csv file field 'file' is required"})
+		return
+	}
+	defer file.Close()
+
+	raw, err := io.ReadAll(file)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "failed reading uploaded file"})
+		return
+	}
+
+	resolver, err := ueba.ParseCSVGeoResolver(bytes.NewReader(raw))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid GeoIP CSV format: " + err.Error()})
+		return
+	}
+	if resolver.EntryCount() == 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "no valid CIDR rows found (expected: cidr,country,city,latitude,longitude)"})
+		return
+	}
+
+	targetPath := filepath.Join("config", "geoip.csv")
+	if err := os.MkdirAll(filepath.Dir(targetPath), 0o755); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed preparing config directory: " + err.Error()})
+		return
+	}
+	if err := os.WriteFile(targetPath, raw, 0o644); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed saving GeoIP CSV: " + err.Error()})
+		return
+	}
+
+	if h.pgDB != nil {
+		_ = h.pgDB.SaveSetting(r.Context(), "ueba_geoip_db_path", targetPath)
+	}
+	h.uebaEngine.SetGeoResolverWithSource(resolver, targetPath)
+
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"status": "loaded",
+		"geoip":  h.uebaEngine.GeoIPStatus(),
 	})
 }

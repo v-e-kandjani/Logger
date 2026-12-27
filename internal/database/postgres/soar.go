@@ -75,7 +75,56 @@ func (db *DB) EnsureSOARSchema(ctx context.Context) error {
 		db.seedDefaultPlaybooks(ctx)
 	}
 
+	// Ensure Phase R UEBA closed-loop playbook exists on both fresh and upgraded installs
+	db.ensureUEBADefaultPlaybook(ctx)
+
 	return nil
+}
+
+func (db *DB) ensureUEBADefaultPlaybook(ctx context.Context) {
+	const pbName = "UEBA Critical Identity Risk & Impossible Travel Containment"
+	var existing int
+	if err := db.pool.QueryRow(ctx, `SELECT COUNT(*) FROM soar_playbooks WHERE tenant_slug = 'default' AND name = $1`, pbName).Scan(&existing); err != nil || existing > 0 {
+		return
+	}
+
+	triggers, _ := json.Marshal(models.SOARTriggerConditions{
+		Severities: []string{"CRITICAL"},
+		Categories: []string{"ueba_insider_threat"},
+		RuleIDs:    []string{"UEBA-USER-HIGH-RISK-THRESHOLD", "UEBA-IMPOSSIBLE-TRAVEL"},
+		MinRiskScore: 80,
+	})
+	actions, _ := json.Marshal([]models.SOARAction{
+		{
+			ID:   "act-1",
+			Type: "osquery_run",
+			Parameters: map[string]interface{}{
+				"query": "SELECT user, tty, host, time FROM logged_in_users;",
+			},
+		},
+		{
+			ID:   "act-2",
+			Type: "isolate_host",
+			Parameters: map[string]interface{}{
+				"reason": "UEBA Critical Risk / Impossible Travel Containment",
+			},
+		},
+		{
+			ID:   "act-3",
+			Type: "webhook_notify",
+			Parameters: map[string]interface{}{
+				"message": "SOAR: Critical UEBA identity risk or impossible travel triggered host containment workflow.",
+			},
+		},
+	})
+
+	_, _ = db.pool.Exec(ctx, `
+		INSERT INTO soar_playbooks (id, tenant_slug, name, description, is_enabled, execution_mode, trigger_conditions, actions, cooldown_minutes)
+		VALUES ($1, 'default', $2, $3, true, 'manual_approval', $4, $5, 30)
+		ON CONFLICT (id) DO NOTHING
+	`, uuid.New(), pbName,
+		"Captures active user sessions and isolates the endpoint (with analyst approval by default) when an identity crosses the critical UEBA risk threshold (>= 80) or triggers Impossible Travel.",
+		triggers, actions)
 }
 
 func (db *DB) seedDefaultPlaybooks(ctx context.Context) {

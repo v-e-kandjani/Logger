@@ -120,6 +120,8 @@ func TestTemporalEvaluator(t *testing.T) {
 func TestProcessEventConcurrentRaceAndCooldown(t *testing.T) {
 	store := newMockUEBAStore()
 	eng := NewEngineWithStore(store)
+	// Raise burst threshold in this concurrency test so only initial upsert fires (no VOLUME_BURST anomaly flush)
+	eng.minBurstThreshold = 10000
 	base := time.Date(2026, 10, 28, 14, 0, 0, 0, time.UTC)
 
 	const workers = 16
@@ -393,5 +395,54 @@ cidr,country,city,latitude,longitude
 	}
 	if !found {
 		t.Fatalf("expected NEW_SUBNET anomaly after warmup, got %d anomalies", len(store.anomalies))
+	}
+}
+
+func TestVolumeBurstDetectionAndCooldown(t *testing.T) {
+	store := newMockUEBAStore()
+	siem := &mockSIEMDispatcher{}
+	eng := NewEngineWithStore(store)
+	eng.SetSIEMDispatcher(siem)
+
+	// Warm up baseline across 35 minutes (1 event/min -> BaselineDailyEPS ~1.0)
+	start := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+	for i := 0; i < 35; i++ {
+		eng.ProcessEvent(context.Background(), "default", "burst-user", "10.0.0.50", "SRV-APP", "query", "normal activity", start.Add(time.Duration(i)*time.Minute))
+	}
+
+	// Send 25 events within a single 30-second window (crosses default minBurstThreshold=20)
+	burstStart := start.Add(40 * time.Minute)
+	for i := 0; i < 25; i++ {
+		eng.ProcessEvent(context.Background(), "default", "burst-user", "10.0.0.50", "SRV-APP", "query", "rapid dump", burstStart.Add(time.Duration(i)*time.Second))
+	}
+
+	siem.mu.Lock()
+	defer siem.mu.Unlock()
+	burstAlerts := 0
+	for _, al := range siem.alerts {
+		if al.RuleID == "UEBA-VOLUME-BURST" {
+			burstAlerts++
+		}
+	}
+	if burstAlerts != 1 {
+		t.Fatalf("expected exactly 1 UEBA-VOLUME-BURST alert (with cooldown), got %d", burstAlerts)
+	}
+}
+
+func TestGeoIPStatusReporting(t *testing.T) {
+	eng := NewEngineWithStore(nil)
+	st := eng.GeoIPStatus()
+	if st.Mode != "fallback" || st.EntryCount != 0 {
+		t.Fatalf("expected fallback mode with 0 entries, got %+v", st)
+	}
+
+	res, err := ParseCSVGeoResolver(strings.NewReader("198.51.100.0/24,Turkey,Istanbul,41.0082,28.9784\n"))
+	if err != nil {
+		t.Fatalf("parse failed: %v", err)
+	}
+	eng.SetGeoResolverWithSource(res, "config/geoip.csv")
+	st = eng.GeoIPStatus()
+	if st.Mode != "offline_csv" || st.EntryCount != 1 || st.SourcePath != "config/geoip.csv" {
+		t.Fatalf("unexpected GeoIP status: %+v", st)
 	}
 }

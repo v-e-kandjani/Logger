@@ -14177,13 +14177,78 @@ let uebaProfilesPage = 1;
 const UEBA_PAGE_SIZE = 25;
 
 async function loadUEBAView() {
-    await loadUEBAStats();
+    await Promise.all([loadUEBAStats(), loadUEBAGeoIPStatus()]);
     if (currentUEBATab === 'leaderboard') {
         loadUEBALeaderboard();
     } else if (currentUEBATab === 'anomalies') {
         loadUEBAAnomalies(uebaAnomaliesPage);
     } else if (currentUEBATab === 'profiles') {
         loadUEBAProfiles(uebaProfilesPage);
+    }
+}
+
+async function loadUEBAGeoIPStatus() {
+    const badge = document.getElementById('ueba-geoip-status-badge');
+    const detail = document.getElementById('ueba-geoip-detail');
+    if (!badge) return;
+    const isTr = !window.i18n || window.i18n.currentLang === 'tr';
+    try {
+        const res = await fetch('/api/v1/ueba/geoip/status');
+        if (!res.ok) return;
+        const st = await res.json();
+        if (st.mode === 'offline_csv') {
+            badge.className = 'badge badge-success';
+            badge.textContent = isTr
+                ? `Çevrimdışı CIDR DB (${Number(st.entries || 0).toLocaleString()} kayıt)`
+                : `Offline CIDR DB (${Number(st.entries || 0).toLocaleString()} entries)`;
+            if (detail && st.source_path) {
+                detail.textContent = st.source_path;
+            }
+        } else {
+            badge.className = 'badge badge-warning';
+            badge.textContent = window.i18n ? window.i18n.t('ueba_geoip_fallback') : 'Fallback Mode';
+            if (detail) {
+                detail.textContent = window.i18n ? window.i18n.t('ueba_geoip_format_hint') : 'CSV: cidr,country,city,latitude,longitude';
+            }
+        }
+    } catch (_) { /* ignore */ }
+}
+
+async function uploadUEBAGeoIPCSV() {
+    const fileInput = document.getElementById('ueba-geoip-file');
+    const btn = document.getElementById('btn-ueba-geoip-upload');
+    const isTr = !window.i18n || window.i18n.currentLang === 'tr';
+    if (!fileInput || !fileInput.files || !fileInput.files[0]) {
+        if (typeof showToast === 'function') {
+            showToast(isTr ? 'Lütfen bir GeoIP CSV dosyası seçin.' : 'Please select a GeoIP CSV file first.', 'warning');
+        }
+        return;
+    }
+
+    const fd = new FormData();
+    fd.append('file', fileInput.files[0]);
+    if (btn) btn.disabled = true;
+    try {
+        const res = await fetch('/api/v1/ueba/geoip/upload', { method: 'POST', body: fd });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            throw new Error(data.error || `HTTP ${res.status}`);
+        }
+        fileInput.value = '';
+        await loadUEBAGeoIPStatus();
+        if (typeof showToast === 'function') {
+            const count = data.geoip ? data.geoip.entries : 0;
+            showToast(
+                isTr ? `Çevrimdışı GeoIP yüklendi (${count} CIDR kaydı).` : `Offline GeoIP loaded (${count} CIDR entries).`,
+                'success'
+            );
+        }
+    } catch (err) {
+        if (typeof showToast === 'function') {
+            showToast((isTr ? 'GeoIP yükleme hatası: ' : 'GeoIP upload failed: ') + err.message, 'error');
+        }
+    } finally {
+        if (btn) btn.disabled = false;
     }
 }
 
