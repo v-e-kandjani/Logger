@@ -3,6 +3,7 @@ package ueba
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -14,13 +15,15 @@ import (
 type mockUEBAStore struct {
 	mu          sync.Mutex
 	profiles    map[string]*models.UEBAUserProfile
+	riskScores  map[string]int
 	anomalies   []*models.UEBAAnomaly
 	upsertCalls atomic.Int64
 }
 
 func newMockUEBAStore() *mockUEBAStore {
 	return &mockUEBAStore{
-		profiles: make(map[string]*models.UEBAUserProfile),
+		profiles:   make(map[string]*models.UEBAUserProfile),
+		riskScores: make(map[string]int),
 	}
 }
 
@@ -43,12 +46,19 @@ func (m *mockUEBAStore) UpsertUEBAUserProfile(_ context.Context, p *models.UEBAU
 	return nil
 }
 
-func (m *mockUEBAStore) RecordUEBAAnomaly(_ context.Context, a *models.UEBAAnomaly) error {
+func (m *mockUEBAStore) RecordUEBAAnomaly(_ context.Context, a *models.UEBAAnomaly) (int, int, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	cp := *a
 	m.anomalies = append(m.anomalies, &cp)
-	return nil
+	key := a.TenantSlug + ":" + a.Username
+	prev := m.riskScores[key]
+	next := prev + a.RiskPoints
+	if next > 100 {
+		next = 100
+	}
+	m.riskScores[key] = next
+	return prev, next, nil
 }
 
 func (m *mockUEBAStore) DecayUEBARiskScores(_ context.Context, _ float64) error {
@@ -231,4 +241,157 @@ func TestStopIdempotent(t *testing.T) {
 	eng := NewEngine(nil)
 	eng.Stop()
 	eng.Stop()
+}
+
+func TestHighRiskThresholdEdgeTrigger(t *testing.T) {
+	store := newMockUEBAStore()
+	siem := &mockSIEMDispatcher{}
+	eng := NewEngineWithStore(store)
+	eng.SetSIEMDispatcher(siem)
+
+	// 1st anomaly: 0 -> 40 (below 80, no threshold alert)
+	_, err := eng.SimulateAnomaly(context.Background(), "acme", "risky-user", "IMPOSSIBLE_TRAVEL", "11.1.1.1", "FW-1")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	// 2nd anomaly: 40 -> 80 (crosses 80 -> fires UEBA-USER-HIGH-RISK-THRESHOLD once)
+	_, err = eng.SimulateAnomaly(context.Background(), "acme", "risky-user", "IMPOSSIBLE_TRAVEL", "11.1.1.2", "FW-1")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	// 3rd anomaly: 80 -> 100 (already >= 80 -> must NOT re-fire threshold alert)
+	_, err = eng.SimulateAnomaly(context.Background(), "acme", "risky-user", "OFF_HOURS", "11.1.1.3", "FW-1")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	siem.mu.Lock()
+	defer siem.mu.Unlock()
+	thresholdCount := 0
+	for _, al := range siem.alerts {
+		if al.RuleID == "UEBA-USER-HIGH-RISK-THRESHOLD" {
+			thresholdCount++
+			if al.Severity != "CRITICAL" || al.RiskScore != 95 {
+				t.Fatalf("unexpected threshold alert metadata: sev=%s score=%d", al.Severity, al.RiskScore)
+			}
+		}
+	}
+	if thresholdCount != 1 {
+		t.Fatalf("expected exactly 1 edge-triggered threshold alert, got %d", thresholdCount)
+	}
+}
+
+func TestOfflineCIDRGeoResolverAndImpossibleTravel(t *testing.T) {
+	csvData := `
+# comment line
+cidr,country,city,latitude,longitude
+198.51.100.0/24,Turkey,Istanbul,41.0082,28.9784
+198.51.100.128/25,Turkey,Izmir,38.4237,27.1428
+203.0.113.0/24,United States,New York,40.7128,-74.0060
+`
+	resolver, err := ParseCSVGeoResolver(strings.NewReader(csvData))
+	if err != nil {
+		t.Fatalf("ParseCSVGeoResolver failed: %v", err)
+	}
+	if resolver.EntryCount() != 3 {
+		t.Fatalf("expected 3 entries, got %d", resolver.EntryCount())
+	}
+
+	// Most-specific /25 wins over /24
+	izmir := resolver.Resolve("198.51.100.200")
+	if izmir.City != "Izmir" {
+		t.Fatalf("expected Izmir from /25 override, got %s", izmir.City)
+	}
+
+	// Unknown public IP must not trigger impossible travel against Null Island
+	store := newMockUEBAStore()
+	siem := &mockSIEMDispatcher{}
+	eng := NewEngineWithStore(store)
+	eng.SetGeoResolver(resolver)
+	eng.SetSIEMDispatcher(siem)
+
+	t1 := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
+	eng.ProcessEvent(context.Background(), "default", "geo-user", "198.51.100.10", "VPN", "login", "ok", t1)
+	eng.ProcessEvent(context.Background(), "default", "geo-user", "192.0.2.55", "VPN", "login", "ok", t1.Add(5*time.Minute))
+
+	siem.mu.Lock()
+	if len(siem.alerts) != 0 {
+		siem.mu.Unlock()
+		t.Fatalf("expected 0 alerts for unknown public IP, got %d", len(siem.alerts))
+	}
+	siem.mu.Unlock()
+
+	// Real distant CIDR (New York) 10 minutes after Istanbul must fire Impossible Travel
+	eng.ProcessEvent(context.Background(), "default", "geo-user", "203.0.113.42", "VPN", "login", "ok", t1.Add(10*time.Minute))
+
+	siem.mu.Lock()
+	defer siem.mu.Unlock()
+	if len(siem.alerts) != 1 || siem.alerts[0].RuleID != "UEBA-IMPOSSIBLE-TRAVEL" {
+		t.Fatalf("expected 1 UEBA-IMPOSSIBLE-TRAVEL alert, got %d", len(siem.alerts))
+	}
+}
+
+func TestCacheGroomingTTLAndMaxCap(t *testing.T) {
+	eng := NewEngineWithStore(nil)
+	eng.profileIdleTTL = 2 * time.Hour
+	eng.maxCachedProfiles = 2
+
+	now := time.Date(2026, 12, 27, 18, 0, 0, 0, time.UTC)
+	eng.profiles["default:stale"] = &models.UEBAUserProfile{Username: "stale", UpdatedAt: now.Add(-5 * time.Hour)}
+	eng.profiles["default:older"] = &models.UEBAUserProfile{Username: "older", UpdatedAt: now.Add(-90 * time.Minute)}
+	eng.profiles["default:mid"] = &models.UEBAUserProfile{Username: "mid", UpdatedAt: now.Add(-30 * time.Minute)}
+	eng.profiles["default:fresh"] = &models.UEBAUserProfile{Username: "fresh", UpdatedAt: now.Add(-5 * time.Minute)}
+
+	evicted := eng.groomCache(now)
+	if evicted != 2 {
+		t.Fatalf("expected 2 evicted profiles (1 stale + 1 oldest over cap), got %d", evicted)
+	}
+	if _, ok := eng.profiles["default:stale"]; ok {
+		t.Fatalf("expected stale profile to be evicted")
+	}
+	if _, ok := eng.profiles["default:older"]; ok {
+		t.Fatalf("expected oldest profile over cap to be evicted")
+	}
+	if len(eng.profiles) != 2 {
+		t.Fatalf("expected 2 remaining profiles, got %d", len(eng.profiles))
+	}
+}
+
+func TestNewSubnetBaselineDetection(t *testing.T) {
+	store := newMockUEBAStore()
+	eng := NewEngineWithStore(store)
+	// Use deterministic same-city resolver so Impossible Travel doesn't confound NEW_SUBNET test
+	csvData := `
+cidr,country,city,latitude,longitude
+198.51.100.0/24,Turkey,Istanbul,41.0082,28.9784
+203.0.113.0/24,Turkey,Istanbul,41.0082,28.9784
+`
+	res, err := ParseCSVGeoResolver(strings.NewReader(csvData))
+	if err != nil {
+		t.Fatalf("resolver error: %v", err)
+	}
+	eng.SetGeoResolver(res)
+
+	base := time.Date(2026, 12, 23, 14, 0, 0, 0, time.UTC) // Wednesday afternoon (not off-hours)
+	for i := 0; i < 26; i++ {
+		eng.ProcessEvent(context.Background(), "default", "netadmin", "198.51.100.10", "FW-HQ", "login", "normal login", base.Add(time.Duration(i)*time.Minute))
+	}
+
+	// Privileged action from brand-new /24 subnet should trigger NEW_SUBNET
+	eng.ProcessEvent(context.Background(), "default", "netadmin", "203.0.113.77", "FW-HQ", "sudo", "privilege change", base.Add(30*time.Minute))
+
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	found := false
+	for _, a := range store.anomalies {
+		if a.AnomalyType == "NEW_SUBNET" {
+			found = true
+			if a.Severity != "MEDIUM" || a.RiskPoints != 15 {
+				t.Fatalf("unexpected NEW_SUBNET anomaly severity/points: %s / %d", a.Severity, a.RiskPoints)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("expected NEW_SUBNET anomaly after warmup, got %d anomalies", len(store.anomalies))
+	}
 }

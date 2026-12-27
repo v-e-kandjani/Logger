@@ -146,8 +146,9 @@ func (db *DB) UpsertUEBAUserProfile(ctx context.Context, p *models.UEBAUserProfi
 	return err
 }
 
-// RecordUEBAAnomaly logs an observed behavioral deviation and adjusts user risk score
-func (db *DB) RecordUEBAAnomaly(ctx context.Context, a *models.UEBAAnomaly) error {
+// RecordUEBAAnomaly logs an observed behavioral deviation and adjusts user risk score,
+// returning the identity's previous and new aggregate risk scores.
+func (db *DB) RecordUEBAAnomaly(ctx context.Context, a *models.UEBAAnomaly) (int, int, error) {
 	if a.ID == uuid.Nil {
 		a.ID = uuid.New()
 	}
@@ -168,46 +169,60 @@ func (db *DB) RecordUEBAAnomaly(ctx context.Context, a *models.UEBAAnomaly) erro
 		a.Title, a.Description, a.SourceIP, a.DeviceName, evidenceJSON,
 	)
 	if err != nil {
-		return err
+		return 0, 0, err
 	}
 
-	// Increment or update risk score
+	// Increment or update risk score atomically and return (prevScore, newScore)
 	return db.addRiskPoints(ctx, tenant, a.Username, a.RiskPoints, a.Title)
 }
 
-func (db *DB) addRiskPoints(ctx context.Context, tenant, username string, points int, factor string) error {
+func (db *DB) addRiskPoints(ctx context.Context, tenant, username string, points int, factor string) (int, int, error) {
 	query := `
-		INSERT INTO ueba_risk_scores (tenant_slug, username, risk_score, risk_level, risk_factors, trend, active_anomalies, last_evaluated_at, updated_at)
-		VALUES (
-			$1, $2, LEAST(100, $3),
-			CASE
-				WHEN LEAST(100, $3) >= 80 THEN 'CRITICAL'
-				WHEN LEAST(100, $3) >= 60 THEN 'HIGH'
-				WHEN LEAST(100, $3) >= 30 THEN 'MEDIUM'
-				ELSE 'LOW'
-			END,
-			jsonb_build_array($4::text), 'INCREASING', 1, NOW(), NOW()
+		WITH prev AS (
+			SELECT risk_score
+			FROM ueba_risk_scores
+			WHERE tenant_slug = $1 AND username = $2
+		),
+		upserted AS (
+			INSERT INTO ueba_risk_scores (tenant_slug, username, risk_score, risk_level, risk_factors, trend, active_anomalies, last_evaluated_at, updated_at)
+			VALUES (
+				$1, $2, LEAST(100, $3),
+				CASE
+					WHEN LEAST(100, $3) >= 80 THEN 'CRITICAL'
+					WHEN LEAST(100, $3) >= 60 THEN 'HIGH'
+					WHEN LEAST(100, $3) >= 30 THEN 'MEDIUM'
+					ELSE 'LOW'
+				END,
+				jsonb_build_array($4::text), 'INCREASING', 1, NOW(), NOW()
+			)
+			ON CONFLICT (tenant_slug, username) DO UPDATE SET
+				risk_score = LEAST(100, ueba_risk_scores.risk_score + $3),
+				risk_level = CASE
+					WHEN (ueba_risk_scores.risk_score + $3) >= 80 THEN 'CRITICAL'
+					WHEN (ueba_risk_scores.risk_score + $3) >= 60 THEN 'HIGH'
+					WHEN (ueba_risk_scores.risk_score + $3) >= 30 THEN 'MEDIUM'
+					ELSE 'LOW'
+				END,
+				risk_factors = CASE
+					WHEN jsonb_array_length(ueba_risk_scores.risk_factors) >= 8
+					THEN (ueba_risk_scores.risk_factors - 0) || jsonb_build_array($4::text)
+					ELSE ueba_risk_scores.risk_factors || jsonb_build_array($4::text)
+				END,
+				trend = 'INCREASING',
+				active_anomalies = ueba_risk_scores.active_anomalies + 1,
+				last_evaluated_at = NOW(),
+				updated_at = NOW()
+			RETURNING risk_score
 		)
-		ON CONFLICT (tenant_slug, username) DO UPDATE SET
-			risk_score = LEAST(100, ueba_risk_scores.risk_score + $3),
-			risk_level = CASE
-				WHEN (ueba_risk_scores.risk_score + $3) >= 80 THEN 'CRITICAL'
-				WHEN (ueba_risk_scores.risk_score + $3) >= 60 THEN 'HIGH'
-				WHEN (ueba_risk_scores.risk_score + $3) >= 30 THEN 'MEDIUM'
-				ELSE 'LOW'
-			END,
-			risk_factors = CASE
-				WHEN jsonb_array_length(ueba_risk_scores.risk_factors) >= 8
-				THEN (ueba_risk_scores.risk_factors - 0) || jsonb_build_array($4::text)
-				ELSE ueba_risk_scores.risk_factors || jsonb_build_array($4::text)
-			END,
-			trend = 'INCREASING',
-			active_anomalies = ueba_risk_scores.active_anomalies + 1,
-			last_evaluated_at = NOW(),
-			updated_at = NOW()`
+		SELECT COALESCE((SELECT risk_score FROM prev), 0) AS prev_score,
+		       upserted.risk_score AS new_score
+		FROM upserted`
 
-	_, err := db.pool.Exec(ctx, query, tenant, username, points, factor)
-	return err
+	var prevScore, newScore int
+	if err := db.pool.QueryRow(ctx, query, tenant, username, points, factor).Scan(&prevScore, &newScore); err != nil {
+		return 0, 0, err
+	}
+	return prevScore, newScore, nil
 }
 
 // DecayUEBARiskScores performs automated time decay on risk scores (e.g. -10% daily)

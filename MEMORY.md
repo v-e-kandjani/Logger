@@ -1,87 +1,38 @@
-# Valtrivo LogSeal — Project Memory & State Guide
+# Valtrivo LogSeal — Project Memory & Architecture Reference
 
-> **Important**: This document serves as the project memory for Valtrivo LogSeal. At the beginning of each session, review this document to resume work without needing to re-scan the codebase.
+> **Security Note**: Never store plaintext SSH passwords, API keys, or deployment credentials in this repository. Use SSH keys and environment variables instead. See [AGENTS.md](AGENTS.md) for deployment hosts and mandatory release sync workflows.
 
 ---
 
-## 1. Project Overview & Environments
+## 1. Project Overview
 - **Name**: Valtrivo LogSeal (Merkezi Log Yönetimi ve Zaman Damgalama)
 - **Tagline**: *"Her kayıt, zamanıyla kanıt."*
-- **Path**: `/Users/valp/Documents/CLAUDE/Logger`
-- **GitHub**: `https://github.com/v-e-kandjani/Logger` (main)
-- **Current Version**: `v1.5.15` (Build Date: `2026-10-11`, Commit: `81b8687`)
-- **Production Server**:
-  - **Host**: `168.231.106.208`
-  - **SSH**: `alex` / `9m1KE=LPW=N*jd`
-  - **Path**: `/home/alex/projects/logger`
-  - **URL**: `https://168.231.106.208:8443`
-  - **Default Admin**: `admin` / `admin5651!`
+- **GitHub**: `https://github.com/v-e-kandjani/Logger` (`main`)
+- **Platform Version**: `v1.12.0` (`internal/version/version.go`)
+- **Standalone Endpoint Agent (`logger-agent`)**: `v0.1.12` (`agent/internal/version/version.go`)
 - **Database Architecture**:
-  - PostgreSQL (`postgres:5432`) bound to `127.0.0.1`: Relational models, configuration, assets, tenants, edge nodes, users, and multi-tenant SIEM alerts (`siem_alerts.tenant_slug`).
-  - ClickHouse (`9000` native, `8123` HTTP) bound to `127.0.0.1`: Analytical log storage with LZ4 compression.
+  - **PostgreSQL** (`127.0.0.1:5432`): Relational models, tenants, devices, edge nodes, users/RBAC/AD/MFA, SIEM rules & alerts, SOAR playbooks, Endpoint Security (FIM, USB DLP, EDR, Netmon, Anti-Ransomware), Threat Intelligence feeds/IOCs, UEBA profiles/risk scores/anomalies, and Law No. 5651 archives.
+  - **ClickHouse** (`127.0.0.1:9000` native / `127.0.0.1:8123` HTTP): High-throughput analytical log store (`syslog_events`) with monthly partitioning, ZSTD compression, `tokenbf_v1` full-text search, materialized views, and automated FIFO disk reclaim.
 
 ---
 
-## 2. Key Modules & Features (as of v1.5.15)
-1. **Certificate Management**:
-   - Explicit Certificate Format selector (`cert-upload-type`):
-     - **PKCS#12 / PFX Arşivi (`.pfx`, `.p12`)**: Single archive + password. Private key field is hidden.
-     - **Standart X.509 PEM / CRT (`.crt`, `.pem`)**: Certificate + private key. Password field is hidden.
-   - Hot-swappable certificate engine, automated SAN generation, and HTTP->HTTPS redirection.
-2. **Multi-Tenant Architecture (MSSP)**:
-   - Database `tenants` table with quotas (`max_nodes`, `max_eps`).
-   - Tenant Context Switcher (`#tenant-context-selector`) lives in the **sidebar** (`.sidebar-tenant` card, usage/quota meta). Locked for tenant users.
-   - Settings > "Kiracı Yönetimi (Tenants)" tab with tenant creation and admin provisioning.
-3. **Edge Proxy Forwarder Daemon (`logseal-proxy`)**:
-   - Standalone Go binary (`cmd/proxy/main.go`) installable directly on minimal Ubuntu (22.04 / 24.04 / 26.04).
-   - Minimum hardware requirements: 1 vCPU, 512 MB RAM, 2 GB disk space.
-   - Cloud-controlled schedules (`online`, `every 60 second`, `every 5 min`, `every 15 min`, `every 30 min`, `every hour`).
-   - 1-line curl automated installation via `scripts/proxy_install.sh`.
-   - Node admin details, web order staging with `pending_activation`, and 1-click activation modal.
-   - Proxy-routed LDAP / Active Directory branch directory tunneling.
-4. **Law No. 5651 & TÜBİTAK KamuSM**:
-   - Hourly immutable archive slicing (`.jsonl.gz`) with SHA-256 digests and `.zd` time stamps.
-   - Built-in local cryptographic timestamp authority fallback.
-5. **SIEM / SOC Engine (Multi-Tenant Scoped)**:
-   - In-memory sliding window correlation engine keying buckets by `tenant::rule_id::group_val`.
-   - SIEM alerts (`siem_alerts.tenant_slug`) and normalized events strictly tagged with tenant ownership.
-   - Scoped SOC Overview stats, alerts listing, triage case notes, and live alert WebSocket stream (`/api/v1/siem/live?tenant=...`).
-   - Full MITRE ATT&CK Matrix (697 techniques) with tenant-scoped alert metrics.
-   - Active device rule optimizer.
-6. **Query Acceleration**:
-   - In-memory result cache using up to 60% of available RAM (`GOMEMLIMIT` aware).
+## 2. Core Subsystems & Phases
+1. **High-Throughput Syslog Ingestion (`internal/syslog/`)**: Non-blocking ring buffer, UDP/TCP/TLS listeners with hot-reload, atomic lock-free `DeviceCache`, vendor/device auto-detection, and rate-limited PostgreSQL metadata updates with periodic cache cleanup.
+2. **Multi-Tenant MSSP Isolation**: Row-level isolation via `tenant_slug` (PostgreSQL) and `tenant` (ClickHouse), enforced through `Handler.tenantScope(r)` (`X-Tenant` / `?tenant=`) and tenant-prefixed SIEM buckets (`tenant::rule_id::group_val`). Root `default` tenant has unlimited quotas (`0 = ∞`).
+3. **SIEM & MITRE ATT&CK (`internal/siem/`)**: Multi-vendor Common Event Model normalizer, category-indexed sliding-window correlation engine (72+ rules across 12 domains), persistent MITRE ATT&CK STIX 2.1 auto-sync (697 techniques), and live WebSocket alert streaming.
+4. **SOAR Automated Playbooks (`internal/soar/`, Phase K)**: Event-driven incident response engine subscribed to live SIEM alerts with per-host cooldowns.
+5. **Endpoint Security & `logger-agent` (`agent/`, Phases L–P)**: Cross-platform agent with File & Registry Integrity Monitoring (FIM), USB/Storage DLP, Behavioral & Script EDR, Network/DNS Exfiltration Protection, Anti-Ransomware Shield (Canary decoys + Shannon entropy), Live OSQuery, Remote Patching, and atomic in-place auto-updater.
+6. **Cloud Threat Intelligence & IOC Feeds (`internal/ti/`, Phase Q)**: Lock-free atomic snapshot IOC matcher (IP/domain/URL/hash) and periodic harvester (CISA KEV, URLhaus, Tor, Emerging Threats, AbuseIPDB).
+7. **User & Entity Behavior Analytics — UEBA (`internal/ueba/`, Phase R)**: Fed by normalized SIEM identities and client IPs; tracks Impossible Travel (with optional offline CIDR CSV GeoIP via `UEBA_GEOIP_DB` / `ueba.geoip_db_path`), Dormant Account Reactivation, Off-Hours Admin temporal drift, Privileged New-Subnet (`UsualCIDRs`) anomalies, bounded in-memory profile caching with hourly grooming, 15s upsert coalescing, 6h risk score decay, and edge-triggered `UEBA-USER-HIGH-RISK-THRESHOLD` (≥ 80) SIEM alerts.
+8. **Law No. 5651 & TÜBİTAK Timestamping (`internal/archive/`, `internal/timestamp/`)**: Per-tenant hourly deterministic `.jsonl.gz` archival with SHA-256 digests, TÜBİTAK KamuSM / Zamane KS RFC 3161 stamping with internal HMAC-SHA256 auto-fallback, and continuous background auto-sealing.
+9. **Edge Proxy Forwarder (`cmd/proxy/`)**: Lightweight `logseal-proxy` daemon with disk spooling, cloud-managed flush schedules, and tunneled branch LDAP/AD.
 
 ---
 
-## 2b. Multi-Tenant Data Isolation (v1.5.14 & v1.5.15)
-- **Ownership columns**: ClickHouse `syslog_events.tenant LowCardinality(String) DEFAULT 'default'` (auto `ALTER ... ADD COLUMN IF NOT EXISTS` in `clickhouse.NewClient`), Postgres `devices.tenant_slug` (EnsureEdgeSchema), Postgres `siem_alerts.tenant_slug` (EnsureSIEMSchema). `models.LogEvent.Tenant`, `models.Device.TenantSlug`, `models.NormalizedEvent.Tenant`, `models.SIEMAlert.Tenant`.
-- **Attribution**: `pipeline.RawPacket.Tenant` set by edge ingest (`node.TenantName`); else device's tenant; else `default`.
-- **Scope resolution**: `Handler.tenantScope(r)` in `internal/api/auth.go` → tenant users forced to `Session.TenantSlug`; root reads `X-Tenant` header or `?tenant=` (`all`/empty = global). Frontend wraps `window.fetch` to send `X-Tenant` from `localStorage.active_tenant_slug`; WebSocket uses `?tenant=`.
-- **Scoped endpoints**: `/api/v1/logs`, `/api/v1/logs/live`, `/api/v1/dashboard` (tenant_scope, tenant_eps), `/api/v1/devices` (GET/POST/DELETE), `/api/v1/settings/edge/nodes`, `/api/v1/unregistered/onboard-all`, `/api/v1/tenants` (usage, current_eps, totals, is_root), `/api/v1/siem/overview`, `/api/v1/siem/alerts`, `/api/v1/siem/alerts/{id}` (403 forbidden if across tenant boundary), `/api/v1/siem/alerts/{id}/status`, `/api/v1/siem/alerts/{id}/notes`, `/api/v1/siem/live` (WS tenant filter), `/api/v1/siem/simulate`, `/api/v1/siem/mitre/matrix`.
-- **Root tenant** (`default`): max_nodes/max_eps = 0 (unlimited, ∞), aggregates all tenants. Node quota enforced on edge node creation only for customer tenants.
-- **Users**: `tenant_slug`/`is_tenant_admin` now persisted by `CreateUser` and read by `GetUserByUsername/ID/ListUsers`; backfill for existing tenant admins. Sessions carry `TenantSlug`, `IsTenantAdmin`; `/api/v1/auth/me` returns `tenant_slug`, `is_root`.
-- **SIEM rule optimizer**: `SetSIEMRulesEnabledState` persists is_enabled (BatchUpsertSIEMRules intentionally preserves operator toggles). 12 categories: authentication, privilege, network_admin, perimeter, network, windows, linux, cloud, mail_web, data, defense_evasion, health.
-- **Query cache**: frontend reads backend `CacheStats` JSON names (`total_system_memory_mb`, `avail_system_memory_mb`, `current_memory_mb`, `item_count`, `hit_count`, `miss_count`, `hit_ratio_percent`). Search cache key uses time-bucketed `now` (15s / 1m).
-- **Not yet tenant-scoped (future)**: archives/exports, storage retention stats, global users list.
-
----
-
-## 3. Mandatory Development Guidelines (`AGENTS.md`)
-Whenever any code, configuration, or template is modified:
-1. **Bump Version**:
-   - `internal/version/version.go`: `Version = "v1.x.x"`, `BuildDate = "YYYY-MM-DD"`, `CommitSHA`.
-   - `web/templates/index.html`: Update `#brand-version`, `#upd-current-version`, `#upd-build-date`, and `?v=...` query params.
-   - `web/static/js/translations.js`: Update `app_version` in `tr` and `en`.
-   - `README.md` & `README.tr.md`: Add entry under Release History.
-2. **Sync to GitHub**:
-   - `go test ./...`
-   - `git push origin main`
-3. **Sync to Production VPS (`168.231.106.208`)**:
-   ```bash
-   sshpass -p '9m1KE=LPW=N*jd' ssh -o StrictHostKeyChecking=no alex@168.231.106.208 \
-     "cd /home/alex/projects/logger && git pull origin main && echo '9m1KE=LPW=N*jd' | sudo -S docker compose build syslog-app && echo '9m1KE=LPW=N*jd' | sudo -S docker compose up -d"
-   ```
-4. **Sync to Local Docker**:
-   ```bash
-   docker compose build syslog-app && docker compose up -d
-   ```
+## 3. Mandatory Development & Release Checklist
+See [AGENTS.md](AGENTS.md) for full details:
+1. Bump version across `internal/version/version.go`, `web/templates/index.html`, `web/static/js/translations.js`, `README.md`, and `README.tr.md`.
+2. Validate JS syntax (`node --check`) and Go tests (`go test ./...`).
+3. Commit and push to `origin/main`.
+4. Rebuild local Docker (`docker compose build syslog-app && docker compose up -d`).
+5. Deploy to `10.34.33.40` (`Logger@10.34.33.40`): `git pull origin main && docker compose build syslog-app && docker compose up -d`.

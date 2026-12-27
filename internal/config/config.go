@@ -19,6 +19,11 @@ type Config struct {
 	Timestamp  TimestampConfig  `yaml:"timestamp"`
 	Spool      SpoolConfig      `yaml:"spool"`
 	Security   SecurityConfig   `yaml:"security"`
+	UEBA       UEBAConfig       `yaml:"ueba"`
+}
+
+type UEBAConfig struct {
+	GeoIPDBPath string `yaml:"geoip_db_path"`
 }
 
 type ServerConfig struct {
@@ -300,6 +305,9 @@ func applyEnvOverrides(cfg *Config) {
 	}
 	if v := os.Getenv("JWT_SECRET"); v != "" {
 		cfg.Security.JWTSecret = v
+	}
+	if v := os.Getenv("UEBA_GEOIP_DB"); v != "" {
+		cfg.UEBA.GeoIPDBPath = v
 	}
 }
 

@@ -1,8 +1,14 @@
 package ueba
 
 import (
+	"encoding/csv"
+	"fmt"
+	"io"
 	"math"
 	"net"
+	"os"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -13,6 +19,136 @@ type GeoLocation struct {
 	City      string
 	Latitude  float64
 	Longitude float64
+}
+
+// GeoResolver maps an IP string to geographical coordinates.
+type GeoResolver interface {
+	Resolve(ipStr string) GeoLocation
+}
+
+// FallbackGeoResolver uses the deterministic built-in regional mock table for public IPs.
+type FallbackGeoResolver struct{}
+
+func (FallbackGeoResolver) Resolve(ipStr string) GeoLocation {
+	return ResolveIPGeo(ipStr)
+}
+
+type cidrGeoEntry struct {
+	network   *net.IPNet
+	ones      int
+	location  GeoLocation
+}
+
+// CIDRGeoResolver resolves IPs against an offline CSV table of CIDRs (most-specific prefix wins).
+type CIDRGeoResolver struct {
+	entries []cidrGeoEntry
+}
+
+// EntryCount returns the number of loaded CIDR geolocation records.
+func (r *CIDRGeoResolver) EntryCount() int {
+	if r == nil {
+		return 0
+	}
+	return len(r.entries)
+}
+
+// LoadCSVGeoResolver loads an offline GeoIP CSV file with columns:
+// cidr,country,city,latitude,longitude
+// Blank lines, comments (#), and header rows are skipped.
+func LoadCSVGeoResolver(path string) (*CIDRGeoResolver, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("open geoip csv %s: %w", path, err)
+	}
+	defer f.Close()
+	return ParseCSVGeoResolver(f)
+}
+
+// ParseCSVGeoResolver parses CIDR geolocation rows from an io.Reader.
+func ParseCSVGeoResolver(r io.Reader) (*CIDRGeoResolver, error) {
+	cr := csv.NewReader(r)
+	cr.FieldsPerRecord = -1
+	cr.TrimLeadingSpace = true
+
+	var entries []cidrGeoEntry
+	for {
+		rec, err := cr.Read()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, fmt.Errorf("read geoip csv: %w", err)
+		}
+		if len(rec) < 5 {
+			continue
+		}
+		cidrStr := strings.TrimSpace(rec[0])
+		if cidrStr == "" || strings.HasPrefix(cidrStr, "#") {
+			continue
+		}
+		lower := strings.ToLower(cidrStr)
+		if lower == "cidr" || lower == "network" || lower == "subnet" {
+			continue
+		}
+		if !strings.Contains(cidrStr, "/") {
+			if ip := net.ParseIP(cidrStr); ip != nil {
+				if ip.To4() != nil {
+					cidrStr += "/32"
+				} else {
+					cidrStr += "/128"
+				}
+			}
+		}
+		_, ipNet, err := net.ParseCIDR(cidrStr)
+		if err != nil {
+			continue
+		}
+		lat, errLat := strconv.ParseFloat(strings.TrimSpace(rec[3]), 64)
+		lon, errLon := strconv.ParseFloat(strings.TrimSpace(rec[4]), 64)
+		if errLat != nil || errLon != nil {
+			continue
+		}
+		ones, _ := ipNet.Mask.Size()
+		entries = append(entries, cidrGeoEntry{
+			network: ipNet,
+			ones:    ones,
+			location: GeoLocation{
+				Country:   strings.TrimSpace(rec[1]),
+				City:      strings.TrimSpace(rec[2]),
+				Latitude:  lat,
+				Longitude: lon,
+			},
+		})
+	}
+
+	// Sort most-specific CIDR prefixes first
+	sort.Slice(entries, func(i, j int) bool {
+		return entries[i].ones > entries[j].ones
+	})
+
+	return &CIDRGeoResolver{entries: entries}, nil
+}
+
+// Resolve looks up ipStr in private ranges first, then loaded offline CIDR entries.
+func (r *CIDRGeoResolver) Resolve(ipStr string) GeoLocation {
+	ip := net.ParseIP(strings.TrimSpace(ipStr))
+	if ip == nil {
+		return GeoLocation{Country: "Unknown", City: "Unknown", Latitude: 0, Longitude: 0}
+	}
+	if ip.IsLoopback() || ip.IsPrivate() {
+		return GeoLocation{
+			Country:   "Internal",
+			City:      "Corporate LAN",
+			Latitude:  41.0082,
+			Longitude: 28.9784,
+		}
+	}
+	for _, entry := range r.entries {
+		if entry.network.Contains(ip) {
+			return entry.location
+		}
+	}
+	return GeoLocation{Country: "Unknown", City: "Unknown", Latitude: 0, Longitude: 0}
 }
 
 // HaversineDistance calculates the great-circle distance between two points on Earth in kilometers

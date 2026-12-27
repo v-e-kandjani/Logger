@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"net"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -22,23 +24,32 @@ type SIEMDispatcher interface {
 type Store interface {
 	GetUEBAUserProfile(ctx context.Context, tenant, username string) (*models.UEBAUserProfile, error)
 	UpsertUEBAUserProfile(ctx context.Context, p *models.UEBAUserProfile) error
-	RecordUEBAAnomaly(ctx context.Context, a *models.UEBAAnomaly) error
+	RecordUEBAAnomaly(ctx context.Context, a *models.UEBAAnomaly) (prevScore int, newScore int, err error)
 	DecayUEBARiskScores(ctx context.Context, decayFactor float64) error
 }
 
-const defaultProfilePersistCooldown = 15 * time.Second
+const (
+	defaultProfilePersistCooldown = 15 * time.Second
+	defaultProfileIdleTTL         = 24 * time.Hour
+	defaultMaxCachedProfiles      = 10000
+	highRiskAlertThreshold        = 80
+	maxUsualCIDRs                 = 16
+)
 
 // Engine orchestrates User & Entity Behavior Analytics
 type Engine struct {
 	store          Store
 	temporal       *TemporalEvaluator
+	geoResolver    GeoResolver
 	siemDispatcher SIEMDispatcher
 
 	// In-memory cache of active user profiles to avoid constant DB roundtrips on hot packet paths
-	cacheMu         sync.RWMutex
-	profiles        map[string]*models.UEBAUserProfile // key: "tenant:username"
-	lastPersisted   map[string]time.Time               // per-profile DB upsert cooldown tracker
-	persistCooldown time.Duration
+	cacheMu           sync.RWMutex
+	profiles          map[string]*models.UEBAUserProfile // key: "tenant:username"
+	lastPersisted     map[string]time.Time               // per-profile DB upsert cooldown tracker
+	persistCooldown   time.Duration
+	profileIdleTTL    time.Duration
+	maxCachedProfiles int
 
 	stopChan chan struct{}
 	stopOnce sync.Once
@@ -56,13 +67,36 @@ func NewEngine(db *postgres.DB) *Engine {
 // NewEngineWithStore initializes the UEBA analytics engine with a custom Store implementation.
 func NewEngineWithStore(store Store) *Engine {
 	return &Engine{
-		store:           store,
-		temporal:        NewTemporalEvaluator(),
-		profiles:        make(map[string]*models.UEBAUserProfile),
-		lastPersisted:   make(map[string]time.Time),
-		persistCooldown: defaultProfilePersistCooldown,
-		stopChan:        make(chan struct{}),
+		store:             store,
+		temporal:          NewTemporalEvaluator(),
+		geoResolver:       FallbackGeoResolver{},
+		profiles:          make(map[string]*models.UEBAUserProfile),
+		lastPersisted:     make(map[string]time.Time),
+		persistCooldown:   defaultProfilePersistCooldown,
+		profileIdleTTL:    defaultProfileIdleTTL,
+		maxCachedProfiles: defaultMaxCachedProfiles,
+		stopChan:          make(chan struct{}),
 	}
+}
+
+// SetGeoResolver installs a custom IP geolocation resolver (e.g. offline CIDR CSV DB).
+func (e *Engine) SetGeoResolver(resolver GeoResolver) {
+	if resolver == nil {
+		return
+	}
+	e.cacheMu.Lock()
+	e.geoResolver = resolver
+	e.cacheMu.Unlock()
+}
+
+func (e *Engine) resolveGeo(ipStr string) GeoLocation {
+	e.cacheMu.RLock()
+	resolver := e.geoResolver
+	e.cacheMu.RUnlock()
+	if resolver == nil {
+		return ResolveIPGeo(ipStr)
+	}
+	return resolver.Resolve(ipStr)
 }
 
 // SetSIEMDispatcher wires the SIEM alert emission engine
@@ -70,7 +104,7 @@ func (e *Engine) SetSIEMDispatcher(dispatcher SIEMDispatcher) {
 	e.siemDispatcher = dispatcher
 }
 
-// Start begins background maintenance routines (hourly risk score decay and cache grooming)
+// Start begins background maintenance routines (risk score decay and cache grooming)
 func (e *Engine) Start() {
 	go e.runDecayTicker()
 	log.Println("[UEBA] Behavioral Analytics & Dynamic Risk Scoring Engine active")
@@ -84,12 +118,14 @@ func (e *Engine) Stop() {
 }
 
 func (e *Engine) runDecayTicker() {
-	ticker := time.NewTicker(6 * time.Hour)
-	defer ticker.Stop()
+	decayTicker := time.NewTicker(6 * time.Hour)
+	groomTicker := time.NewTicker(1 * time.Hour)
+	defer decayTicker.Stop()
+	defer groomTicker.Stop()
 
 	for {
 		select {
-		case <-ticker.C:
+		case <-decayTicker.C:
 			if e.store == nil {
 				continue
 			}
@@ -99,10 +135,79 @@ func (e *Engine) runDecayTicker() {
 				log.Printf("[UEBA] Error running risk score decay: %v", err)
 			}
 			cancel()
+		case now := <-groomTicker.C:
+			evicted := e.groomCache(now)
+			if evicted > 0 {
+				log.Printf("[UEBA] Cache grooming evicted %d idle user profiles from memory", evicted)
+			}
 		case <-e.stopChan:
 			return
 		}
 	}
+}
+
+// groomCache evicts idle profiles older than profileIdleTTL and enforces maxCachedProfiles.
+// PostgreSQL remains the durable store and reloads evicted identities automatically on demand.
+func (e *Engine) groomCache(now time.Time) int {
+	e.cacheMu.Lock()
+	defer e.cacheMu.Unlock()
+
+	evicted := 0
+	if e.profileIdleTTL > 0 {
+		for k, prof := range e.profiles {
+			if prof == nil || now.Sub(prof.UpdatedAt) > e.profileIdleTTL {
+				delete(e.profiles, k)
+				delete(e.lastPersisted, k)
+				evicted++
+			}
+		}
+	}
+
+	if e.maxCachedProfiles > 0 && len(e.profiles) > e.maxCachedProfiles {
+		type entry struct {
+			key       string
+			updatedAt time.Time
+		}
+		entries := make([]entry, 0, len(e.profiles))
+		for k, prof := range e.profiles {
+			entries = append(entries, entry{key: k, updatedAt: prof.UpdatedAt})
+		}
+		sort.Slice(entries, func(i, j int) bool {
+			return entries[i].updatedAt.Before(entries[j].updatedAt)
+		})
+		excess := len(e.profiles) - e.maxCachedProfiles
+		for i := 0; i < excess; i++ {
+			delete(e.profiles, entries[i].key)
+			delete(e.lastPersisted, entries[i].key)
+			evicted++
+		}
+	}
+
+	return evicted
+}
+
+// ipToSubnetCIDR normalizes public IPs to /24 (IPv4) or /48 (IPv6) subnets.
+// Returns "" for invalid, loopback, or private/RFC1918 addresses.
+func ipToSubnetCIDR(ipStr string) string {
+	ip := net.ParseIP(strings.TrimSpace(ipStr))
+	if ip == nil || ip.IsLoopback() || ip.IsPrivate() {
+		return ""
+	}
+	if v4 := ip.To4(); v4 != nil {
+		mask := net.CIDRMask(24, 32)
+		return fmt.Sprintf("%s/24", v4.Mask(mask).String())
+	}
+	mask := net.CIDRMask(48, 128)
+	return fmt.Sprintf("%s/48", ip.Mask(mask).String())
+}
+
+func containsString(list []string, target string) bool {
+	for _, s := range list {
+		if s == target {
+			return true
+		}
+	}
+	return false
 }
 
 // ProcessEvent analyzes an incoming identity action for behavioral anomalies
@@ -119,7 +224,7 @@ func (e *Engine) ProcessEvent(ctx context.Context, tenant, username, sourceIP, d
 	}
 
 	key := fmt.Sprintf("%s:%s", tenant, username)
-	curGeo := ResolveIPGeo(sourceIP)
+	curGeo := e.resolveGeo(sourceIP)
 
 	// Fast-path check for existing profile without blocking on DB I/O under lock.
 	e.cacheMu.RLock()
@@ -168,8 +273,10 @@ func (e *Engine) ProcessEvent(ctx context.Context, tenant, username, sourceIP, d
 		e.profiles[key] = prof
 	}
 
-	// 1. Detect Impossible Travel / Geo-Velocity
-	if prof.LastSeenAt != nil && prof.LastSeenIP != "" && sourceIP != "" && prof.LastSeenIP != sourceIP {
+	// 1. Detect Impossible Travel / Geo-Velocity (skip unresolved "Unknown" coordinates)
+	if prof.LastSeenAt != nil && prof.LastSeenIP != "" && sourceIP != "" && prof.LastSeenIP != sourceIP &&
+		prof.LastSeenCountry != "" && prof.LastSeenCountry != "Unknown" &&
+		curGeo.Country != "" && curGeo.Country != "Unknown" {
 		diff := eventTime.Sub(*prof.LastSeenAt)
 		if diff > 0 && diff < 12*time.Hour {
 			velocity := CalculateVelocityKmPerHour(
@@ -263,17 +370,49 @@ func (e *Engine) ProcessEvent(ctx context.Context, tenant, username, sourceIP, d
 		}
 	}
 
+	// 4. Detect Privileged Activity from Unseen External Subnet (UsualCIDRs baseline)
+	subnet := ipToSubnetCIDR(sourceIP)
+	if subnet != "" && !containsString(prof.UsualCIDRs, subnet) {
+		if prof.TotalEvents >= 25 && len(prof.UsualCIDRs) > 0 && isAdminAction {
+			anomalies = append(anomalies, &models.UEBAAnomaly{
+				TenantSlug:  tenant,
+				Username:    username,
+				AnomalyType: "NEW_SUBNET",
+				Severity:    "MEDIUM",
+				RiskPoints:  15,
+				Title:       fmt.Sprintf("Privileged Access from New Subnet: %s", username),
+				Description: fmt.Sprintf("Identity %s performed an administrative action from previously unseen external subnet %s", username, subnet),
+				SourceIP:    sourceIP,
+				DeviceName:  deviceName,
+				Evidence: map[string]interface{}{
+					"subnet":      subnet,
+					"source_ip":   sourceIP,
+					"usual_cidrs": append([]string(nil), prof.UsualCIDRs...),
+					"action":      action,
+				},
+				DetectedAt: eventTime,
+			})
+		} else if len(prof.UsualCIDRs) < maxUsualCIDRs {
+			prof.UsualCIDRs = append(prof.UsualCIDRs, subnet)
+		}
+	}
+
 	// Update in-memory profile under lock
+	if prof.PrimaryWorkstation == "" && deviceName != "" {
+		prof.PrimaryWorkstation = deviceName
+	}
 	h := eventTime.Hour()
 	if h >= 0 && h < 24 {
 		prof.HourlyHistogram[h]++
 	}
 	prof.TotalEvents++
 	prof.LastSeenIP = sourceIP
-	prof.LastSeenCountry = curGeo.Country
-	prof.LastSeenCity = curGeo.City
-	prof.LastSeenLatitude = curGeo.Latitude
-	prof.LastSeenLongitude = curGeo.Longitude
+	if curGeo.Country != "" && curGeo.Country != "Unknown" {
+		prof.LastSeenCountry = curGeo.Country
+		prof.LastSeenCity = curGeo.City
+		prof.LastSeenLatitude = curGeo.Latitude
+		prof.LastSeenLongitude = curGeo.Longitude
+	}
 	now := eventTime
 	prof.LastSeenAt = &now
 	prof.UpdatedAt = now
@@ -327,9 +466,12 @@ func (e *Engine) recordAnomaly(ctx context.Context, a *models.UEBAAnomaly) {
 	if a.ID == uuid.Nil {
 		a.ID = uuid.New()
 	}
+	var prevScore, newScore int
+	var storeErr error
 	if e.store != nil {
-		if err := e.store.RecordUEBAAnomaly(ctx, a); err != nil {
-			log.Printf("[UEBA] Error recording anomaly: %v", err)
+		prevScore, newScore, storeErr = e.store.RecordUEBAAnomaly(ctx, a)
+		if storeErr != nil {
+			log.Printf("[UEBA] Error recording anomaly: %v", storeErr)
 		}
 	}
 
@@ -363,6 +505,36 @@ func (e *Engine) recordAnomaly(ctx context.Context, a *models.UEBAAnomaly) {
 			},
 		}
 		e.siemDispatcher.DispatchDirectAlert(alert)
+	}
+
+	// Edge-triggered CRITICAL SIEM alert when aggregate identity risk crosses the threshold (>= 80)
+	if e.siemDispatcher != nil && storeErr == nil && prevScore < highRiskAlertThreshold && newScore >= highRiskAlertThreshold {
+		thresholdAlert := &models.SIEMAlert{
+			ID:             uuid.New(),
+			RuleID:         ruleIDForAnomaly("HIGH_RISK_THRESHOLD"),
+			RuleName:       fmt.Sprintf("UEBA Critical Risk Threshold Exceeded: %s", a.Username),
+			Severity:       "CRITICAL",
+			RiskScore:      95,
+			Category:       "ueba_insider_threat",
+			Status:         "NEW",
+			SourceIP:       a.SourceIP,
+			DestinationIP:  "",
+			Username:       a.Username,
+			DeviceName:     a.DeviceName,
+			EventCount:     1,
+			FirstSeen:      a.DetectedAt,
+			LastSeen:       a.DetectedAt,
+			MitreTactic:    "Initial Access / Lateral Movement",
+			MitreTechnique: "T1078",
+			Summary:        fmt.Sprintf("Identity %s aggregate UEBA risk score crossed critical threshold (%d -> %d / 100) following %s", a.Username, prevScore, newScore, a.AnomalyType),
+			Tenant:         a.TenantSlug,
+			CreatedAt:      a.DetectedAt,
+			UpdatedAt:      a.DetectedAt,
+			EvidenceLogs: []string{
+				fmt.Sprintf("UEBA Risk Threshold Crossed: %s (%d -> %d) triggered by %s: %s", a.Username, prevScore, newScore, a.AnomalyType, a.Title),
+			},
+		}
+		e.siemDispatcher.DispatchDirectAlert(thresholdAlert)
 	}
 }
 

@@ -152,9 +152,36 @@ func (p *Pipeline) Start() {
 		p.wg.Add(1)
 		go p.workerLoop()
 	}
-	// Start decoupled SIEM background consumer
+	// Start decoupled SIEM & UEBA background consumer
 	p.wg.Add(1)
 	go p.siemWorkerLoop()
+	// Start periodic cleanup of stale device cooldown entries
+	p.wg.Add(1)
+	go p.groomDeviceSeenLoop()
+}
+
+func (p *Pipeline) groomDeviceSeenLoop() {
+	defer p.wg.Done()
+	ticker := time.NewTicker(5 * time.Minute)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-p.stopCh:
+			return
+		case now := <-ticker.C:
+			p.groomDeviceSeen(now, 10*time.Minute)
+		}
+	}
+}
+
+func (p *Pipeline) groomDeviceSeen(now time.Time, maxAge time.Duration) {
+	p.lastDeviceSeen.Range(func(key, value interface{}) bool {
+		if ts, ok := value.(time.Time); ok && now.Sub(ts) > maxAge {
+			p.lastDeviceSeen.Delete(key)
+		}
+		return true
+	})
 }
 
 func (p *Pipeline) siemWorkerLoop() {
@@ -165,7 +192,36 @@ func (p *Pipeline) siemWorkerLoop() {
 			return
 		case event := <-p.siemQueue:
 			if p.siemEngine != nil {
-				p.siemEngine.ProcessLogEvent(event)
+				norm := p.siemEngine.ProcessLogEvent(event)
+				// Route normalized identity actions (real Username + client SourceIP) to UEBA (Phase R)
+				if p.uebaEngine != nil && norm != nil && norm.Username != "" {
+					srcIP := norm.SourceIP
+					if srcIP == "" && event.SourceIP != nil {
+						srcIP = event.SourceIP.String()
+					}
+					deviceName := norm.DeviceName
+					if deviceName == "" {
+						deviceName = event.DeviceName
+					}
+					eventTime := norm.Timestamp
+					if eventTime.IsZero() {
+						eventTime = event.EventTimestamp
+					}
+					tenant := norm.Tenant
+					if tenant == "" {
+						tenant = event.Tenant
+					}
+					p.uebaEngine.ProcessEvent(
+						context.Background(),
+						tenant,
+						norm.Username,
+						srcIP,
+						deviceName,
+						norm.EventAction,
+						norm.RawMessage,
+						eventTime,
+					)
+				}
 			}
 		}
 	}
@@ -328,15 +384,6 @@ func (p *Pipeline) workerLoop() {
 			// 4. Stream Cross-Matching in Threat Intelligence Engine (Phase Q)
 			if p.tiEngine != nil {
 				p.tiEngine.ProcessSyslogMatch(context.Background(), event.Tenant, event.SourceIP.String(), "", event.Hostname, event.DeviceName, event.RawMessage)
-			}
-
-			// 5. Evaluate User & Entity Behavior Analytics (Phase R)
-			if p.uebaEngine != nil {
-				u := event.Facility
-				if event.ApplicationName != "" && event.ApplicationName != "-" {
-					u = event.ApplicationName
-				}
-				p.uebaEngine.ProcessEvent(context.Background(), event.Tenant, u, event.SourceIP.String(), event.DeviceName, event.ApplicationName, event.RawMessage, event.EventTimestamp)
 			}
 		}
 	}
