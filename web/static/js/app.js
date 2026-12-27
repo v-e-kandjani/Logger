@@ -3412,6 +3412,14 @@ window.onLanguageChanged = (lang) => {
             defOpt.textContent = window.i18n.t('opt_default_tenant');
         }
     }
+    if (typeof switchQuickPlatform === 'function' && typeof currentQuickPlatform !== 'undefined') {
+        switchQuickPlatform(currentQuickPlatform);
+    }
+    const guideTokenSel = document.getElementById('guide-token-select');
+    if (guideTokenSel && window.i18n) {
+        const phOpt = guideTokenSel.querySelector('option[value="<TOKEN>"]');
+        if (phOpt) phOpt.textContent = window.i18n.t('ep_guide_select_token_ph');
+    }
     if (typeof renderTenantSidebarMeta === 'function') {
         renderTenantSidebarMeta();
     }
@@ -9125,7 +9133,8 @@ async function loadEndpointTokens() {
         const select = document.getElementById('guide-token-select');
         if (select && tokens) {
             const curVal = select.value;
-            select.innerHTML = '<option value="<TOKEN>">-- Belirteç Seçiniz (Varsayılan Yer Tutucu) --</option>' + 
+            const phText = (window.i18n && window.i18n.t('ep_guide_select_token_ph')) || '-- Select Enrollment Token --';
+            select.innerHTML = `<option value="<TOKEN>">${escapeHtml(phText)}</option>` +
                 tokens.filter(t => !t.revoked_at).map(t => `<option value="${escapeHtml(t.token_prefix)}...">🔑 ${escapeHtml(t.name)} (${escapeHtml(t.token_prefix)}...)</option>`).join('');
             if (curVal && curVal !== '<TOKEN>') select.value = curVal;
         }
