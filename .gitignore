@@ -34,3 +34,4 @@ config/.version_info
 .vscode/
 *.swp
 *~
+.aider*
