@@ -248,6 +248,19 @@ document.addEventListener('DOMContentLoaded', () => {
 // Authentication & Session Guard
 window.currentUser = null;
 
+function translateRoleName(role) {
+    if (!window.i18n) return role || 'Operator';
+    const map = {
+        'Super Administrator': 'role_superadmin',
+        'Security Analyst': 'role_analyst',
+        'Auditor': 'role_auditor',
+        'Operator': 'role_operator',
+        'Read Only': 'role_readonly'
+    };
+    const key = map[role];
+    return key ? window.i18n.t(key) : (role || window.i18n.t('role_operator'));
+}
+
 async function initAuthSession() {
     try {
         const res = await fetch('/api/v1/auth/me');
@@ -262,7 +275,7 @@ async function initAuthSession() {
             const nameEl = document.getElementById('current-user-name');
             const roleEl = document.getElementById('current-user-role');
             if (nameEl) nameEl.textContent = data.username;
-            if (roleEl) roleEl.textContent = data.role || 'Operator';
+            if (roleEl) roleEl.textContent = translateRoleName(data.role || 'Operator');
             renderUserRoleBadge(data.role || 'Operator');
         }
 
@@ -665,7 +678,12 @@ function startPollingTelemetry() {
             lastSampleTime = now;
 
             // Header DB health
-            document.getElementById('sb-ch-status').textContent = data.clickhouse_healthy ? 'Online' : 'Degraded';
+            const chEl = document.getElementById('sb-ch-status');
+            if (chEl) {
+                const statusKey = data.clickhouse_healthy ? 'status_online' : 'status_degraded';
+                chEl.setAttribute('data-i18n', statusKey);
+                chEl.textContent = window.i18n ? window.i18n.t(statusKey) : (data.clickhouse_healthy ? 'Online' : 'Degraded');
+            }
 
             // Storage telemetry
             if (data.storage) {
@@ -3379,6 +3397,20 @@ window.onLanguageChanged = (lang) => {
     updateViewHeader(activeTab);
     if (window.i18n) {
         window.i18n.applyTranslations();
+    }
+    if (window.currentUser && window.currentUser.role) {
+        const roleEl = document.getElementById('current-user-role');
+        if (roleEl) roleEl.textContent = translateRoleName(window.currentUser.role);
+    }
+    // Re-translate sidebar tenant context selector options ("all" & "default")
+    const tenantSel = document.getElementById('tenant-context-selector');
+    if (tenantSel && window.i18n) {
+        const allOpt = tenantSel.querySelector('option[value="all"]');
+        if (allOpt) allOpt.textContent = window.i18n.t('opt_all_tenants');
+        const defOpt = tenantSel.querySelector('option[value="default"]');
+        if (defOpt && (defOpt.textContent.includes('Default Organization') || defOpt.textContent.includes('Varsayılan Kuruluş'))) {
+            defOpt.textContent = window.i18n.t('opt_default_tenant');
+        }
     }
     if (typeof renderTenantSidebarMeta === 'function') {
         renderTenantSidebarMeta();
@@ -6548,19 +6580,23 @@ function refreshTenantScopedViews() {
 function renderTenantSidebarMeta() {
     const meta = document.getElementById('tenant-context-meta');
     if (!meta) return;
+    const isTr = !window.i18n || window.i18n.currentLang === 'tr';
     const t = currentTenants.find(x => x.slug === currentTenantContext);
     const fmtEps = (v) => Math.round(v || 0).toLocaleString();
+    const nodeWord = isTr ? 'düğüm' : 'nodes';
+    const devWord = isTr ? 'cihaz' : 'devices';
     if (!t) {
         const tot = tenantTotals || { nodes: 0, devices: 0, eps: 0 };
-        meta.innerHTML = `<span class="tenant-meta-pill is-root">∞ Global</span>
-            <span>${tot.nodes} node · ${tot.devices} cihaz · ${fmtEps(tot.eps)} EPS</span>`;
+        meta.innerHTML = `<span class="tenant-meta-pill is-root">${isTr ? '∞ Genel' : '∞ Global'}</span>
+            <span>${tot.nodes} ${nodeWord} · ${tot.devices} ${devWord} · ${fmtEps(tot.eps)} EPS</span>`;
         return;
     }
     const unlimited = t.unlimited || t.slug === 'default';
     const nodeQuota = unlimited || !t.max_nodes ? '∞' : t.max_nodes;
     const epsQuota = unlimited || !t.max_eps ? '∞' : Number(t.max_eps).toLocaleString();
-    meta.innerHTML = `<span class="tenant-meta-pill ${unlimited ? 'is-root' : ''}">${unlimited ? '∞ Root' : 'Kiracı'}</span>
-        <span>${t.node_count || 0}/${nodeQuota} node · ${fmtEps(t.current_eps)}/${epsQuota} EPS</span>`;
+    const pillLabel = unlimited ? (isTr ? '∞ Kök' : '∞ Root') : (isTr ? 'Kiracı' : 'Tenant');
+    meta.innerHTML = `<span class="tenant-meta-pill ${unlimited ? 'is-root' : ''}">${pillLabel}</span>
+        <span>${t.node_count || 0}/${nodeQuota} ${nodeWord} · ${fmtEps(t.current_eps)}/${epsQuota} EPS</span>`;
 }
 
 function populateDeviceTenantSelect() {
@@ -6584,8 +6620,11 @@ function initTenantManagement() {
         sel.addEventListener('change', (e) => {
             setTenantContext(e.target.value);
             if (typeof showToast === 'function') {
+                const isTr = !window.i18n || window.i18n.currentLang === 'tr';
                 const t = currentTenants.find(x => x.slug === currentTenantContext);
-                showToast(`Kiracı bağlamı: ${t ? t.name : 'Tüm Kiracılar (Global)'}`, 'info');
+                const prefix = isTr ? 'Kiracı bağlamı' : 'Tenant context';
+                const fallback = isTr ? 'Tüm Kiracılar (Genel)' : 'All Tenants (Global)';
+                showToast(`${prefix}: ${t ? t.name : fallback}`, 'info');
             }
         });
     }
