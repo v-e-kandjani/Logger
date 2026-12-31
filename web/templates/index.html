@@ -5,12 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Valtrivo LogSeal - Merkezi Log Yönetimi ve Zaman Damgalama</title>
     <link rel="icon" type="image/svg+xml" href="/static/images/favicon.svg">
-    <link rel="stylesheet" href="/static/css/tokens.css?v=1.14.12">
-    <link rel="stylesheet" href="/static/css/theme.css?v=1.14.12">
-    <link rel="stylesheet" href="/static/css/dashboard.css?v=1.14.12">
-    <link rel="stylesheet" href="/static/css/components.css?v=1.14.12">
-    <link rel="stylesheet" href="/static/css/endpoint.css?v=1.14.12">
-    <link rel="stylesheet" href="/static/css/reports.css?v=1.14.12">
+    <link rel="stylesheet" href="/static/css/tokens.css?v=1.15.0">
+    <link rel="stylesheet" href="/static/css/theme.css?v=1.15.0">
+    <link rel="stylesheet" href="/static/css/dashboard.css?v=1.15.0">
+    <link rel="stylesheet" href="/static/css/components.css?v=1.15.0">
+    <link rel="stylesheet" href="/static/css/endpoint.css?v=1.15.0">
+    <link rel="stylesheet" href="/static/css/reports.css?v=1.15.0">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
@@ -25,7 +25,7 @@
                     <img id="sidebar-brand-logo" src="/static/images/logo.svg" width="34" height="34" alt="Valtrivo LogSeal" style="display: block;">
                 </div>
                 <div class="brand-text">
-                    <h2>Valtrivo LogSeal <span class="badge badge-secondary" id="brand-version" style="font-size: 10px; font-weight: 600; vertical-align: middle;">v1.14.12</span></h2>
+                    <h2>Valtrivo LogSeal <span class="badge badge-secondary" id="brand-version" style="font-size: 10px; font-weight: 600; vertical-align: middle;">v1.15.0</span></h2>
                     <span style="font-size: 11px; color: var(--text-muted); display: block; margin-top: 2px;" data-i18n="app_subtitle">Merkezi Log Yönetimi ve Zaman Damgalama</span>
                     <span style="font-size: 10px; color: var(--accent); display: block; font-style: italic; margin-top: 2px;" data-i18n="app_tagline">“Her kayıt, zamanıyla kanıt.”</span>
                 </div>
@@ -44,6 +44,9 @@
                     </select>
                 </div>
                 <div class="sidebar-tenant-meta" id="tenant-context-meta"></div>
+                <div style="margin-top: 4px;">
+                    <span id="sidebar-license-mode-pill" class="badge badge-secondary" style="display: none; font-size: 9.5px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"></span>
+                </div>
             </div>
 
             <nav class="nav-menu">
@@ -77,14 +80,14 @@
                         <svg class="nav-section-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
                     </div>
                     <div class="nav-section-items">
-                        <a href="#siem" class="nav-item" data-tab="siem" id="nav-tab-siem">
+                        <a href="#siem" class="nav-item" data-tab="siem" id="nav-tab-siem" data-module="siem_soc">
                             <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
                             <span data-i18n="nav_siem">SIEM &amp; SOC</span>
                             <span class="badge badge-danger" id="siem-active-badge" style="display: none; font-size: 10px; margin-left: auto;">0</span>
                         </a>
 
                         <!-- Endpoint Security Group -->
-                        <div class="nav-group" id="nav-group-endpoint">
+                        <div class="nav-group" id="nav-group-endpoint" data-module="endpoint_edr">
                             <a href="#endpoint" class="nav-item" data-tab="endpoint" id="nav-tab-endpoint">
                                 <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
                                 <span data-i18n="nav_endpoint">Uç Nokta Güvenliği</span>
@@ -111,11 +114,11 @@
                                     <svg class="sub-nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><polyline points="20 6 9 17 4 12"/></svg>
                                     <span data-i18n="nav_ep_patches">Yama Durumu</span>
                                 </a>
-                                <a class="nav-subitem" data-endpoint-target="endpoint-sec-fim">
+                                <a class="nav-subitem" data-endpoint-target="endpoint-sec-fim" data-module="endpoint_fim_dlp">
                                     <svg class="sub-nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
                                     <span data-i18n="nav_ep_fim">FIM Bütünlük</span>
                                 </a>
-                                <a class="nav-subitem" data-endpoint-target="endpoint-sec-usb">
+                                <a class="nav-subitem" data-endpoint-target="endpoint-sec-usb" data-module="endpoint_fim_dlp">
                                     <svg class="sub-nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="6" y="3" width="12" height="14" rx="2"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
                                     <span data-i18n="nav_ep_usb">DLP &amp; USB</span>
                                 </a>
@@ -127,7 +130,7 @@
                                     <svg class="sub-nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="9"/><line x1="3" y1="12" x2="21" y2="12"/><path d="M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
                                     <span data-i18n="nav_ep_network">Ağ &amp; DNS</span>
                                 </a>
-                                <a class="nav-subitem" data-endpoint-target="endpoint-sec-ransomware">
+                                <a class="nav-subitem" data-endpoint-target="endpoint-sec-ransomware" data-module="endpoint_fim_dlp">
                                     <svg class="sub-nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
                                     <span data-i18n="nav_ep_ransomware">Fidye Kalkanı</span>
                                 </a>
@@ -147,7 +150,7 @@
                         </div>
 
                         <!-- Remote Access & PAM Group -->
-                        <div class="nav-group" id="nav-group-remote-pam">
+                        <div class="nav-group" id="nav-group-remote-pam" data-module="remote_pam">
                             <a href="#remote-pam" class="nav-item" data-tab="remote-pam" id="nav-tab-remote-pam">
                                 <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M21 2l-9.6 9.6"/><path d="M16 7l3 3"/></svg>
                                 <span data-i18n="nav_remote_pam">Uzak Erişim &amp; PAM</span>
@@ -173,15 +176,15 @@
                             </div>
                         </div>
 
-                        <a href="#threat-intel" class="nav-item" data-tab="threat-intel" id="nav-tab-threat-intel">
+                        <a href="#threat-intel" class="nav-item" data-tab="threat-intel" id="nav-tab-threat-intel" data-module="threat_intel">
                             <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><line x1="12" y1="3" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="21"/></svg>
                             <span data-i18n="nav_threat_intel">Tehdit İstihbaratı</span>
                         </a>
-                        <a href="#ueba" class="nav-item" data-tab="ueba" id="nav-tab-ueba">
+                        <a href="#ueba" class="nav-item" data-tab="ueba" id="nav-tab-ueba" data-module="ueba">
                             <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
                             <span data-i18n="nav_ueba">Kullanıcı Analizi (UEBA)</span>
                         </a>
-                        <a href="#reports" class="nav-item" data-tab="reports" id="nav-tab-reports">
+                        <a href="#reports" class="nav-item" data-tab="reports" id="nav-tab-reports" data-module="siem_soc">
                             <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
                             <span data-i18n="nav_reports">Raporlar</span>
                         </a>
@@ -204,7 +207,7 @@
                             <span data-i18n="nav_unknown">Bilinmeyen Kaynaklar</span>
                             <span class="badge badge-warning" id="unknown-count-badge">0</span>
                         </a>
-                        <a href="#archives" class="nav-item" data-tab="archives">
+                        <a href="#archives" class="nav-item" data-tab="archives" data-module="compliance_5651">
                             <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="5" rx="1"/><path d="M4 9v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9"/><line x1="10" y1="13" x2="14" y2="13"/></svg>
                             <span data-i18n="nav_archives">Arşivler &amp; Deliller</span>
                         </a>
@@ -290,6 +293,10 @@
                             </div>
                         </div>
 
+                        <a href="#license" class="nav-item" data-tab="license" id="nav-tab-license">
+                            <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="7" y1="15" x2="11" y2="15"/></svg>
+                            <span data-i18n="nav_license">Lisans &amp; Modüller</span>
+                        </a>
                         <a href="#updates" class="nav-item" data-tab="updates" id="nav-tab-updates">
                             <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.5 15a9 9 0 1 1-2.1-9.4L23 10"/></svg>
                             <span data-i18n="nav_updates">Sistem Güncelleme</span>
@@ -4838,7 +4845,7 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
                 <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); margin-bottom: 20px;">
                     <div class="stat-card">
                         <div class="stat-header" data-i18n="upd_stat_installed_ver">Installed Version</div>
-                        <div class="stat-value" id="upd-current-version" style="font-size: 1.5rem;">v1.14.12</div>
+                        <div class="stat-value" id="upd-current-version" style="font-size: 1.5rem;">v1.15.0</div>
                         <div class="stat-sub">Valtrivo LogSeal Platform</div>
                     </div>
                     <div class="stat-card">
@@ -4923,6 +4930,110 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
                         <div style="font-size: 12px; color: var(--text-muted); margin-top: 8px;">
                             Or manual Docker Compose command: <code>git pull origin main && sudo docker compose build syslog-app && sudo docker compose up -d</code>
                         </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- TAB: Offline Modular Licensing & Deployment Mode -->
+            <section class="tab-pane" id="pane-license">
+                <div class="section-actions" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 18px;">
+                    <div>
+                        <h3 style="margin: 0;" data-i18n="lic_page_title">Lisans Yönetimi ve Modül Aktivasyonu</h3>
+                        <p class="subtitle" style="margin: 4px 0 0 0;" data-i18n="lic_page_subtitle">Offline Ed25519 imzalı lisans anahtarı doğrulama, MSSP / Tek Müşteri dağıtım modu ve modül yetkileri</p>
+                    </div>
+                    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                        <button class="btn btn-outline" onclick="loadLicenseView()" data-i18n="btn_refresh">Yenile</button>
+                        <button class="btn btn-danger" id="btn-lic-deactivate" style="display: none;" onclick="deactivateOfflineLicense()" data-i18n="lic_btn_deactivate">Lisansı Kaldır</button>
+                    </div>
+                </div>
+
+                <!-- License Status KPIs -->
+                <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 18px;">
+                    <div class="stat-card" style="padding: 14px;">
+                        <div class="stat-header" data-i18n="lic_kpi_state">Lisans Durumu</div>
+                        <div class="stat-value" id="lic-stat-state" style="font-size: 1.25rem; color: #38bdf8;">-</div>
+                        <div class="stat-sub" id="lic-stat-state-sub">-</div>
+                    </div>
+                    <div class="stat-card" style="padding: 14px;">
+                        <div class="stat-header" data-i18n="lic_kpi_mode">Dağıtım Modu</div>
+                        <div class="stat-value" id="lic-stat-mode" style="font-size: 1.25rem; color: var(--accent);">-</div>
+                        <div class="stat-sub" id="lic-stat-mode-sub">-</div>
+                    </div>
+                    <div class="stat-card" style="padding: 14px;">
+                        <div class="stat-header" data-i18n="lic_kpi_expiry">Geçerlilik</div>
+                        <div class="stat-value" id="lic-stat-expiry" style="font-size: 1.25rem;">-</div>
+                        <div class="stat-sub" id="lic-stat-expiry-sub">-</div>
+                    </div>
+                    <div class="stat-card" style="padding: 14px;">
+                        <div class="stat-header" data-i18n="lic_kpi_machine">Makine Parmak İzi (Machine ID)</div>
+                        <div id="lic-machine-id" style="font-family: var(--font-mono); font-size: 12px; font-weight: 700; color: #34d399; word-break: break-all; margin: 6px 0;">-</div>
+                        <button class="btn btn-sm btn-outline" style="padding: 2px 8px; font-size: 11px;" onclick="navigator.clipboard?.writeText(document.getElementById('lic-machine-id').textContent); window.showToast?.('Machine ID copied', 'success');" data-i18n="lic_btn_copy_id">Kopyala</button>
+                    </div>
+                </div>
+
+                <!-- Licensed Modules Matrix -->
+                <div class="panel" style="padding: 18px; margin-bottom: 18px;">
+                    <h4 style="margin: 0 0 6px 0; font-size: 14.5px;" data-i18n="lic_modules_title">Modül ve Araç Aktivasyon Matrisi</h4>
+                    <p style="font-size: 12px; color: var(--text-muted); margin: 0 0 14px 0;" data-i18n="lic_modules_desc">Her modül platform lisansı ile etkinleştirilir; MSSP modunda alt kiracılar için Kiracı Yönetimi ekranından alt küme seçilebilir.</p>
+                    <div id="lic-modules-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px;"></div>
+                </div>
+
+                <!-- Two-Column Offline Activation & Deployment Mode / Offline Request -->
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 18px;">
+                    <!-- Card A: Offline License Key Activation -->
+                    <div class="panel" style="padding: 18px;">
+                        <h4 style="margin: 0 0 6px 0; font-size: 14.5px;" data-i18n="lic_activate_title">Offline Lisans Anahtarı Yükle</h4>
+                        <p style="font-size: 12px; color: var(--text-muted); margin: 0 0 12px 0;" data-i18n="lic_activate_desc">İnternet bağlantısı gerekmez. Ed25519 imzalı LOGSEAL-V1 anahtarını yapıştırın veya .lic dosyasını seçin.</p>
+
+                        <div style="margin-bottom: 10px;">
+                            <input type="file" id="lic-file-upload" accept=".lic,.txt" onchange="handleLicenseFileUpload(this)" style="font-size: 12px;">
+                        </div>
+                        <textarea id="lic-offline-key-input" class="form-control" rows="5" style="font-family: var(--font-mono); font-size: 11.5px; margin-bottom: 12px;" placeholder="-----BEGIN LOGSEAL LICENSE-----&#10;LOGSEAL-V1.eyJ2Ijox...&#10;-----END LOGSEAL LICENSE-----"></textarea>
+                        <button class="btn btn-primary" id="btn-lic-activate" onclick="activateOfflineLicense()" style="font-weight: 700;" data-i18n="lic_btn_activate">Offline Lisansı Doğrula ve Etkinleştir</button>
+
+                        <hr style="border-color: var(--border-color); margin: 18px 0 14px 0;">
+                        <div style="font-size: 12px; font-weight: 600; margin-bottom: 6px;" data-i18n="lic_pubkey_title">Özel Air-Gapped Doğrulama Açık Anahtarı (Opsiyonel)</div>
+                        <div style="font-size: 11px; color: var(--text-muted); margin-bottom: 6px; font-family: var(--font-mono); word-break: break-all;">
+                            Active Public Key: <span id="lic-current-pubkey">-</span>
+                        </div>
+                        <div style="display: flex; gap: 8px;">
+                            <input type="text" id="lic-custom-pubkey-input" class="form-control" style="font-family: var(--font-mono); font-size: 11px;" placeholder="64-char Ed25519 public key hex">
+                            <button class="btn btn-sm btn-outline" onclick="saveCustomLicensePublicKey()" data-i18n="lic_btn_set_pubkey">Anahtarı Kaydet</button>
+                        </div>
+                    </div>
+
+                    <!-- Card B: Deployment Mode & Offline License Request Generator -->
+                    <div class="panel" style="padding: 18px;">
+                        <h4 style="margin: 0 0 6px 0; font-size: 14.5px;" data-i18n="lic_deploy_title">Dağıtım Modu ve Offline Lisans İsteği (.req)</h4>
+                        <p style="font-size: 12px; color: var(--text-muted); margin: 0 0 12px 0;" data-i18n="lic_deploy_desc">Kurulumun MSSP (çoklu müşteri) veya belirli bir alt şirkete özel Tek Müşteri olarak çalışacağını seçin ve offline .req dosyası oluşturun.</p>
+
+                        <div style="display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px;">
+                            <div>
+                                <label style="font-size: 12px; font-weight: 600; display: block; margin-bottom: 4px;" data-i18n="lic_lbl_deploy_mode">Uygulama Dağıtım Modu</label>
+                                <select id="lic-deploy-mode" class="form-control" onchange="onLicenseDeployModeChange()">
+                                    <option value="mssp" data-i18n="lic_opt_mode_mssp">MSSP (Çoklu Kiracı / Alt Müşteri Platformu)</option>
+                                    <option value="single" data-i18n="lic_opt_mode_single">Tek Müşteri (Belirli Kurum &amp; Alt Şirket)</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label style="font-size: 12px; font-weight: 600; display: block; margin-bottom: 4px;" data-i18n="lic_lbl_customer">Müşteri / Kuruluş Adı</label>
+                                <input type="text" id="lic-deploy-customer" class="form-control" placeholder="Örn: Acme Holding A.S.">
+                            </div>
+                            <div id="lic-deploy-subcompany-wrap" style="display: none;">
+                                <label style="font-size: 12px; font-weight: 600; display: block; margin-bottom: 4px;" data-i18n="lic_lbl_subcompany">Alt Şirket / Bağlı Kuruluş Adı</label>
+                                <input type="text" id="lic-deploy-subcompany" class="form-control" placeholder="Örn: Acme Lojistik / Istanbul Sube">
+                            </div>
+                            <div>
+                                <label style="font-size: 12px; font-weight: 600; display: block; margin-bottom: 6px;" data-i18n="lic_lbl_req_modules">Lisans İsteğine Dahil Edilecek Modüller</label>
+                                <div id="lic-req-modules-list" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 6px;"></div>
+                            </div>
+                        </div>
+
+                        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                            <button class="btn btn-outline" onclick="saveDeploymentModeProfile()" data-i18n="lic_btn_save_mode">Dağıtım Modunu Kaydet</button>
+                            <button class="btn btn-primary" onclick="generateOfflineLicenseRequest()" data-i18n="lic_btn_gen_req">Offline İstek Dosyası İndir (.req)</button>
+                        </div>
+                        <pre id="lic-offline-cli-hint" style="display: none; margin-top: 12px; padding: 10px; border-radius: 6px; background: #060913; border: 1px solid #1e293b; font-size: 11px; color: #38bdf8; overflow-x: auto;"></pre>
                     </div>
                 </div>
             </section>
@@ -6766,9 +6877,20 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
                     </div>
                 </div>
 
-                <div class="form-group" style="margin-bottom: 12px;">
-                    <label style="font-size: 0.85rem; font-weight: 600;" data-i18n="lbl_tenant_desc">Açıklama</label>
-                    <input type="text" class="input" id="tenant-new-desc" placeholder="Örn: Finans Grubu ve Şubeler">
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
+                    <div class="form-group">
+                        <label style="font-size: 0.85rem; font-weight: 600;" data-i18n="lic_lbl_subcompany">Alt Şirket / Bağlı Kuruluş</label>
+                        <input type="text" class="input" id="tenant-new-subcompany" placeholder="Örn: Acme Lojistik A.S.">
+                    </div>
+                    <div class="form-group">
+                        <label style="font-size: 0.85rem; font-weight: 600;" data-i18n="lbl_tenant_desc">Açıklama</label>
+                        <input type="text" class="input" id="tenant-new-desc" placeholder="Örn: Finans Grubu ve Şubeler">
+                    </div>
+                </div>
+
+                <div style="background: rgba(56,189,248,0.04); border: 1px solid rgba(56,189,248,0.22); border-radius: 8px; padding: 12px; margin-bottom: 12px;">
+                    <div style="font-weight: 600; font-size: 0.82rem; color: #38bdf8; margin-bottom: 8px;" data-i18n="lic_subtenant_modules_lbl">Alt Kiracı İçin Aktif Edilecek Lisanslı Modüller</div>
+                    <div id="tenant-new-modules-box" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 6px;"></div>
                 </div>
 
                 <div style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-color); border-radius: 8px; padding: 12px; margin-bottom: 12px;">
@@ -6876,12 +6998,22 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
                     </div>
                 </div>
 
-                <div class="form-group">
+                <div class="form-group" style="margin-bottom: 12px;">
                     <label style="font-size: 0.85rem; font-weight: 600;" data-i18n="lbl_tenant_ingest_policy">Giriş Politikası</label>
                     <select class="input" id="tenant-edit-ingest-policy">
-                        <option value="permissive" data-i18n="opt_policy_permissive">⚡ Otomatik Keşif (Permissive)</option>
-                        <option value="strict" data-i18n="opt_policy_strict">🛡️ Beyaz Liste Zorunlu (Strict)</option>
+                        <option value="permissive" data-i18n="opt_policy_permissive">Otomatik Keşif (Permissive)</option>
+                        <option value="strict" data-i18n="opt_policy_strict">Beyaz Liste Zorunlu (Strict)</option>
                     </select>
+                </div>
+
+                <div class="form-group" style="margin-bottom: 12px;">
+                    <label style="font-size: 0.85rem; font-weight: 600;" data-i18n="lic_lbl_subcompany">Alt Şirket / Bağlı Kuruluş</label>
+                    <input type="text" class="input" id="tenant-edit-subcompany" placeholder="Örn: Acme Lojistik A.S.">
+                </div>
+
+                <div style="background: rgba(56,189,248,0.04); border: 1px solid rgba(56,189,248,0.22); border-radius: 8px; padding: 12px;">
+                    <div style="font-weight: 600; font-size: 0.82rem; color: #38bdf8; margin-bottom: 8px;" data-i18n="lic_subtenant_modules_lbl">Alt Kiracı Lisanslı Modül Yetkileri</div>
+                    <div id="tenant-edit-modules-box" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 6px;"></div>
                 </div>
             </div>
             <div class="modal-footer" style="display: flex; justify-content: space-between; align-items: center;">
@@ -9577,12 +9709,13 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
         </div>
     </div>
 
-    <script src="/static/js/marked.min.js?v=1.14.12"></script>
-    <script src="/static/js/translations.js?v=1.14.12"></script>
-    <script src="/static/js/remote-terminal.js?v=1.14.12"></script>
-    <script src="/static/js/remote-rdp.js?v=1.14.12"></script>
-    <script src="/static/js/fim-dlp-policy.js?v=1.14.12"></script>
-    <script src="/static/js/pam-vault.js?v=1.14.12"></script>
-    <script src="/static/js/app.js?v=1.14.12"></script>
+    <script src="/static/js/marked.min.js?v=1.15.0"></script>
+    <script src="/static/js/translations.js?v=1.15.0"></script>
+    <script src="/static/js/remote-terminal.js?v=1.15.0"></script>
+    <script src="/static/js/remote-rdp.js?v=1.15.0"></script>
+    <script src="/static/js/fim-dlp-policy.js?v=1.15.0"></script>
+    <script src="/static/js/pam-vault.js?v=1.15.0"></script>
+    <script src="/static/js/app.js?v=1.15.0"></script>
+    <script src="/static/js/license.js?v=1.15.0"></script>
 </body>
 </html>

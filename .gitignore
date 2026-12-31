@@ -20,6 +20,12 @@ coverage/
 /data/
 config/.version_info
 config/.pam_master.key
+config/.install_id
+config/license.lic
+config/license_public.key
+config/deployment.json
+vendor_private.key
+*.private.key
 *.log
 *.zd
 *.sha256

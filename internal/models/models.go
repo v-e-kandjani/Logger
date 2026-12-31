@@ -216,11 +216,13 @@ type Tenant struct {
 	IngestPolicy  string    `json:"ingest_policy"` // "permissive" (auto-discovery), "strict" (whitelist only)
 	MaxNodes      int       `json:"max_nodes"`
 	MaxEPS        int       `json:"max_eps"`
-	RetentionDays int       `json:"retention_days"` // 0 = unlimited / system default (e.g. 365)
-	MaxStorageGB  int       `json:"max_storage_gb"` // 0 = unlimited
-	LogoURL       string    `json:"logo_url,omitempty"`
-	CreatedAt     time.Time `json:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	RetentionDays  int       `json:"retention_days"`  // 0 = unlimited / system default (e.g. 365)
+	MaxStorageGB   int       `json:"max_storage_gb"`  // 0 = unlimited
+	LogoURL        string    `json:"logo_url,omitempty"`
+	SubCompany     string    `json:"sub_company,omitempty"`
+	EnabledModules []string  `json:"enabled_modules,omitempty"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
 }
 
 // EdgeNode represents a remote proxy forwarder node

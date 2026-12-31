@@ -439,6 +439,9 @@ function switchTab(tab, targetSectionId = null) {
                 switchRemotePAMSubSection(targetSectionId || window.currentRemotePAMSection || 'pam-sec-targets');
             }
         }
+        if (tab === 'license') {
+            if (typeof loadLicenseView === 'function') loadLicenseView();
+        }
         if (tab === 'devices') loadDevices();
         if (tab === 'unregistered') loadUnregisteredSources();
         if (tab === 'archives') loadArchives();
@@ -3502,6 +3505,8 @@ window.onLanguageChanged = (lang) => {
         }
     } else if (activeTab === 'remote-pam') {
         if (typeof refreshActiveRemotePAMSection === 'function') refreshActiveRemotePAMSection();
+    } else if (activeTab === 'license') {
+        if (typeof loadLicenseView === 'function') loadLicenseView();
     } else if (activeTab === 'health') {
         if (typeof loadHealthTelemetry === 'function') loadHealthTelemetry();
     } else if (activeTab === 'users') {
@@ -6809,7 +6814,9 @@ async function loadTenants() {
                                 <img src="/api/v1/tenants/logo?slug=${encodeURIComponent(t.slug)}" alt="${escapeHtml(t.name)}" style="width: 28px; height: 28px; object-fit: contain; border-radius: 4px; background: rgba(255,255,255,0.06); border: 1px solid var(--border-color); padding: 2px; flex-shrink: 0;" onerror="this.src='/static/images/logo.svg'">
                                 <div>
                                     <div style="font-weight: 600; color: var(--text-main);">${escapeHtml(t.name)}</div>
+                                    ${t.sub_company ? `<div style="font-size: 0.72rem; color: #38bdf8;">${escapeHtml(t.sub_company)}</div>` : ''}
                                     <div style="font-size: 0.72rem; color: var(--text-muted);">${escapeHtml(t.description || '')}</div>
+                                    ${Array.isArray(t.enabled_modules) && t.enabled_modules.length ? `<div style="margin-top: 3px;"><span class="badge badge-info" style="font-size: 0.65rem;">${t.enabled_modules.length} Modules</span></div>` : ''}
                                 </div>
                             </div>
                         </td>
@@ -6874,6 +6881,9 @@ function switchTenantContext(slug) {
         const t = currentTenants.find(x => x.slug === slug);
         showToast(`Kiracı bağlamına geçildi: ${t ? t.name : slug}`, 'success');
     }
+    if (typeof fetchLicenseStatus === 'function') {
+        fetchLicenseStatus(true);
+    }
 }
 
 function openAddTenantModal() {
@@ -6881,6 +6891,8 @@ function openAddTenantModal() {
     if (!modal) return;
     document.getElementById('tenant-new-slug').value = '';
     document.getElementById('tenant-new-name').value = '';
+    const subEl = document.getElementById('tenant-new-subcompany');
+    if (subEl) subEl.value = '';
     document.getElementById('tenant-new-desc').value = '';
     document.getElementById('tenant-new-admin-name').value = '';
     document.getElementById('tenant-new-admin-email').value = '';
@@ -6894,6 +6906,9 @@ function openAddTenantModal() {
     if (maxStorage) maxStorage.value = '0';
     const policySel = document.getElementById('tenant-new-ingest-policy');
     if (policySel) policySel.value = 'permissive';
+    if (typeof renderTenantModuleCheckboxes === 'function') {
+        renderTenantModuleCheckboxes('tenant-new-modules-box', []);
+    }
     modal.style.display = 'flex';
 }
 
@@ -6931,6 +6946,7 @@ async function submitAddTenant() {
             body: JSON.stringify({
                 slug: slug,
                 name: name,
+                sub_company: (document.getElementById('tenant-new-subcompany')?.value || '').trim(),
                 description: desc,
                 admin_name: adminName,
                 admin_email: adminEmail,
@@ -6940,7 +6956,8 @@ async function submitAddTenant() {
                 max_eps: maxEps,
                 retention_days: retentionDays,
                 max_storage_gb: maxStorage,
-                ingest_policy: ingestPolicy
+                ingest_policy: ingestPolicy,
+                enabled_modules: typeof collectTenantModuleCheckboxes === 'function' ? collectTenantModuleCheckboxes('tenant-new-modules-box') : []
             })
         });
 
@@ -6973,6 +6990,11 @@ window.openEditTenantQuotasModal = function(slug) {
     document.getElementById('tenant-edit-max-storage').value = t.max_storage_gb || 0;
     const policySel = document.getElementById('tenant-edit-ingest-policy');
     if (policySel) policySel.value = t.ingest_policy || 'permissive';
+    const subEditEl = document.getElementById('tenant-edit-subcompany');
+    if (subEditEl) subEditEl.value = t.sub_company || '';
+    if (typeof renderTenantModuleCheckboxes === 'function') {
+        renderTenantModuleCheckboxes('tenant-edit-modules-box', t.enabled_modules || []);
+    }
     modal.style.display = 'flex';
 };
 
@@ -6998,11 +7020,13 @@ window.submitEditTenantQuotas = async function() {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 slug: slug,
+                sub_company: (document.getElementById('tenant-edit-subcompany')?.value || '').trim(),
                 max_nodes: maxNodes,
                 max_eps: maxEps,
                 retention_days: retentionDays,
                 max_storage_gb: maxStorageGB,
-                ingest_policy: ingestPolicy
+                ingest_policy: ingestPolicy,
+                enabled_modules: typeof collectTenantModuleCheckboxes === 'function' ? collectTenantModuleCheckboxes('tenant-edit-modules-box') : undefined
             })
         });
         const data = await res.json();

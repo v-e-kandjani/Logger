@@ -42,6 +42,10 @@ EOF
 NON_INTERACTIVE=false
 CLI_APP_PORT=""
 CLI_ADMIN_PASS=""
+CLI_DEPLOY_MODE=""
+CLI_CUSTOMER_NAME=""
+CLI_SUB_COMPANY=""
+CLI_LICENSE_FILE=""
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -57,6 +61,22 @@ while [[ $# -gt 0 ]]; do
             CLI_ADMIN_PASS="$2"
             shift 2
             ;;
+        --mode)
+            CLI_DEPLOY_MODE="$2"
+            shift 2
+            ;;
+        --customer)
+            CLI_CUSTOMER_NAME="$2"
+            shift 2
+            ;;
+        --sub-company)
+            CLI_SUB_COMPANY="$2"
+            shift 2
+            ;;
+        --license)
+            CLI_LICENSE_FILE="$2"
+            shift 2
+            ;;
         -h|--help)
             echo "Usage: sudo bash install.sh [OPTIONS]"
             echo ""
@@ -64,6 +84,10 @@ while [[ $# -gt 0 ]]; do
             echo "  -y, --defaults, --non-interactive  Use all default parameters without interactive prompts"
             echo "  --port <PORT>                      Override Web UI port (e.g. 8443, 9000)"
             echo "  --admin-pass <PASSWORD>            Set initial administrator password"
+            echo "  --mode <mssp|single>               Deployment mode: mssp (multi-tenant) or single (one customer + sub-company)"
+            echo "  --customer <NAME>                  Licensed customer organization name"
+            echo "  --sub-company <NAME>               Specific sub-company / subsidiary name (for single mode)"
+            echo "  --license <PATH>                   Optional offline signed license file (.lic) to install"
             echo "  -h, --help                         Show this help message"
             exit 0
             ;;
@@ -171,10 +195,49 @@ else
     ADMIN_PASS="${input_admin_pass:-$DEFAULT_ADMIN_PASS}"
 fi
 
+# Deployment Mode & Offline License Selection (MSSP vs Single Customer + Specific Sub-Company)
+DEPLOY_MODE="${CLI_DEPLOY_MODE:-${LOGSEAL_DEPLOY_MODE:-mssp}}"
+CUSTOMER_NAME="${CLI_CUSTOMER_NAME:-${LOGSEAL_CUSTOMER_NAME:-}}"
+SUB_COMPANY="${CLI_SUB_COMPANY:-${LOGSEAL_SUB_COMPANY:-}}"
+LICENSE_FILE="${CLI_LICENSE_FILE:-${LOGSEAL_LICENSE_FILE:-}}"
+
+if [[ "$NON_INTERACTIVE" != "true" && -z "$CLI_DEPLOY_MODE" ]]; then
+    echo ""
+    echo -e "${BOLD}${BLUE}--- License & Deployment Mode ---${NC}"
+    echo "  [1] MSSP (Multi-Tenant Platform — manage multiple customer sub-tenants & module entitlements)"
+    echo "  [2] Single Customer (Dedicated deployment for one customer & specific sub-company)"
+    read -rp "Select Deployment Mode [1/2, default: 1]: " mode_choice
+    if [[ "$mode_choice" == "2" ]]; then
+        DEPLOY_MODE="single"
+    else
+        DEPLOY_MODE="mssp"
+    fi
+fi
+
+if [[ "$DEPLOY_MODE" == "single" && "$NON_INTERACTIVE" != "true" ]]; then
+    if [[ -z "$CUSTOMER_NAME" ]]; then
+        read -rp "Enter Customer Organization Name (e.g. Acme Holding): " CUSTOMER_NAME
+    fi
+    if [[ -z "$SUB_COMPANY" ]]; then
+        read -rp "Enter Specific Sub-Company / Subsidiary Name (optional): " SUB_COMPANY
+    fi
+elif [[ "$DEPLOY_MODE" == "mssp" && "$NON_INTERACTIVE" != "true" && -z "$CUSTOMER_NAME" ]]; then
+    read -rp "Enter MSSP Operator Organization Name [default: Valtrivo MSSP]: " input_mssp_name
+    CUSTOMER_NAME="${input_mssp_name:-Valtrivo MSSP}"
+fi
+
+if [[ "$NON_INTERACTIVE" != "true" && -z "$LICENSE_FILE" ]]; then
+    read -rp "Path to Offline Signed License File (.lic) [optional, press Enter for Evaluation Mode]: " LICENSE_FILE
+fi
+
 # Summary confirmation
 if [[ "$NON_INTERACTIVE" != "true" ]]; then
     echo ""
     echo -e "${BOLD}Summary of configuration:${NC}"
+    echo "  Deployment Mode      : ${DEPLOY_MODE}"
+    if [[ -n "$CUSTOMER_NAME" ]]; then echo "  Customer / Org       : ${CUSTOMER_NAME}"; fi
+    if [[ -n "$SUB_COMPANY" ]]; then echo "  Sub-Company          : ${SUB_COMPANY}"; fi
+    if [[ -n "$LICENSE_FILE" ]]; then echo "  Offline License File : ${LICENSE_FILE}"; else echo "  Offline License File : Evaluation Mode (can activate later in UI)"; fi
     echo "  Web UI Port          : ${APP_PORT}"
     echo "  PostgreSQL DB / User : ${PG_DB} / ${PG_USER}"
     echo "  ClickHouse DB / User : ${CH_DB} / ${CH_USER}"
@@ -296,13 +359,32 @@ INITIAL_ADMIN_PASSWORD=${ADMIN_PASS}
 # Timestamp Engine
 TIMESTAMP_PROVIDER=mock
 ARCHIVE_PATH=/opt/syslog-platform/archive
+
+# Deployment Mode & Offline Licensing
+LOGSEAL_DEPLOY_MODE=${DEPLOY_MODE}
+LOGSEAL_CUSTOMER_NAME=${CUSTOMER_NAME}
+LOGSEAL_SUB_COMPANY=${SUB_COMPANY}
 EOF
 
 chmod 600 .env
 success "Created production .env file (mode 0600)."
 
-# Sync config.yaml
+# Persist Deployment Profile & optional Offline License (.lic)
 mkdir -p config
+cat << EOF > config/deployment.json
+{
+  "deployment_mode": "${DEPLOY_MODE}",
+  "customer_name": "${CUSTOMER_NAME}",
+  "sub_company": "${SUB_COMPANY}",
+  "configured_at": "$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
+}
+EOF
+chmod 600 config/deployment.json
+if [[ -n "$LICENSE_FILE" && -f "$LICENSE_FILE" ]]; then
+    cp "$LICENSE_FILE" config/license.lic
+    chmod 600 config/license.lic
+    success "Installed offline signed license to config/license.lic (mode 0600)."
+fi
 cat << EOF > config/config.yaml
 server:
   listen_addr: "0.0.0.0:8080"

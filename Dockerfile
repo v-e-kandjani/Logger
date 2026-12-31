@@ -42,7 +42,8 @@ RUN COMMIT_SHA="$(printf '%s' "$COMMIT_SHA" | head -n1 | tr -d '\r\n')"; \
     else \
         CGO_ENABLED=0 GOOS=linux go build $MOD_FLAG -trimpath -ldflags="-s -w" -o /app/bin/syslog-platform ./cmd/server/main.go; \
     fi; \
-    CGO_ENABLED=0 GOOS=linux go build $MOD_FLAG -trimpath -ldflags="-s -w" -o /app/bin/logseal-proxy ./cmd/proxy/main.go
+    CGO_ENABLED=0 GOOS=linux go build $MOD_FLAG -trimpath -ldflags="-s -w" -o /app/bin/logseal-proxy ./cmd/proxy/main.go; \
+    CGO_ENABLED=0 GOOS=linux go build $MOD_FLAG -trimpath -ldflags="-s -w" -o /app/bin/logseal-keygen ./cmd/logseal-keygen/main.go
 
 # Stage 2: Minimal runtime image with Git and Go toolchain for dynamic web & CLI upgrades
 FROM alpine:3.20
@@ -74,6 +75,7 @@ RUN mkdir -p /opt/syslog-platform/bin \
 # Copy compiled Linux binaries from builder stage
 COPY --from=builder /app/bin/syslog-platform /opt/syslog-platform/bin/syslog-platform
 COPY --from=builder /app/bin/logseal-proxy /opt/syslog-platform/bin/logseal-proxy
+COPY --from=builder /app/bin/logseal-keygen /opt/syslog-platform/bin/logseal-keygen
 
 # Copy Go module descriptors and source tree to allow in-place go mod download and recompile
 COPY go.mod go.sum /opt/syslog-platform/

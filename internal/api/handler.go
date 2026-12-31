@@ -27,6 +27,7 @@ import (
 	"github.com/syslog-platform/logger/internal/database/postgres"
 	"github.com/syslog-platform/logger/internal/governor"
 	"github.com/syslog-platform/logger/internal/https"
+	"github.com/syslog-platform/logger/internal/license"
 	"github.com/syslog-platform/logger/internal/metrics"
 	"github.com/syslog-platform/logger/internal/models"
 	"github.com/syslog-platform/logger/internal/pam"
@@ -90,6 +91,7 @@ type Handler struct {
 	tcpProxyMgr      *tunnel.TCPProxyManager
 	guacStore        *tunnel.GuacParamStore
 	pamVault         *pam.Vault
+	licenseMgr       *license.Manager
 
 	manualArchiving   atomic.Bool
 	archiveMu         sync.Mutex
@@ -142,6 +144,7 @@ func NewHandler(
 	node string,
 ) *Handler {
 	pamVault, _ := pam.NewVault("")
+	licMgr := license.NewManager("")
 	h := &Handler{
 		pipeline:         pipe,
 		chClient:         ch,
@@ -163,6 +166,13 @@ func NewHandler(
 		tcpProxyMgr:      tunnel.NewTCPProxyManager(),
 		guacStore:        tunnel.NewGuacParamStore(),
 		pamVault:         pamVault,
+		licenseMgr:       licMgr,
+	}
+
+	if pg != nil && licMgr != nil {
+		if st := licMgr.Status(); st.DeploymentMode == license.ModeSingle && st.CustomerName != "" {
+			pg.SyncSingleCustomerRootTenant(context.Background(), st.CustomerName, st.SubCompany)
+		}
 	}
 
 	if ae != nil {
@@ -411,32 +421,32 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/endpoint/network/simulate", h.requireRoles(h.handleEndpointNetworkSimulate, "Security Analyst", "TenantAdmin"))
 
 	// Anti-Ransomware Shield & Decoy Canary Defense (Phase P)
-	mux.HandleFunc("/api/v1/endpoint/ransomware/incidents", h.requireAuth(h.handleEndpointRansomwareIncidents))
-	mux.HandleFunc("/api/v1/endpoint/ransomware/canaries", h.requireAuth(h.handleEndpointCanaries))
-	mux.HandleFunc("/api/v1/endpoint/ransomware/stats", h.requireAuth(h.handleEndpointRansomwareStats))
-	mux.HandleFunc("/api/v1/endpoint/ransomware/simulate", h.requireRoles(h.handleEndpointRansomwareSimulate, "Security Analyst", "TenantAdmin"))
-	mux.HandleFunc("/api/v1/endpoint/ransomware/config", h.requireWriteRoles(h.handleEndpointHoneypotConfig, "Security Analyst", "TenantAdmin"))
-	mux.HandleFunc("/api/v1/endpoint/ransomware/arm", h.requireRoles(h.handleEndpointArmFleetCanaries, "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/endpoint/ransomware/incidents", h.requireAuth(h.requireModule("endpoint_fim_dlp", h.handleEndpointRansomwareIncidents)))
+	mux.HandleFunc("/api/v1/endpoint/ransomware/canaries", h.requireAuth(h.requireModule("endpoint_fim_dlp", h.handleEndpointCanaries)))
+	mux.HandleFunc("/api/v1/endpoint/ransomware/stats", h.requireAuth(h.requireModule("endpoint_fim_dlp", h.handleEndpointRansomwareStats)))
+	mux.HandleFunc("/api/v1/endpoint/ransomware/simulate", h.requireRoles(h.requireModule("endpoint_fim_dlp", h.handleEndpointRansomwareSimulate), "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/endpoint/ransomware/config", h.requireWriteRoles(h.requireModule("endpoint_fim_dlp", h.handleEndpointHoneypotConfig), "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/endpoint/ransomware/arm", h.requireRoles(h.requireModule("endpoint_fim_dlp", h.handleEndpointArmFleetCanaries), "Security Analyst", "TenantAdmin"))
 
 	// Cloud Threat Intelligence & External IOC Feeds (Phase Q)
-	mux.HandleFunc("/api/v1/ti/feeds", h.requireWriteRoles(h.handleTIFeeds, "Security Analyst", "TenantAdmin"))
-	mux.HandleFunc("/api/v1/ti/feeds/", h.requireWriteRoles(h.handleTIFeedDetail, "Security Analyst", "TenantAdmin"))
-	mux.HandleFunc("/api/v1/ti/feeds/sync-all", h.requireRoles(h.handleTIFeedsSyncAll, "Security Analyst", "TenantAdmin"))
-	mux.HandleFunc("/api/v1/ti/indicators", h.requireWriteRoles(h.handleTIIndicators, "Security Analyst", "TenantAdmin"))
-	mux.HandleFunc("/api/v1/ti/indicators/", h.requireWriteRoles(h.handleTIIndicatorDetail, "Security Analyst", "TenantAdmin"))
-	mux.HandleFunc("/api/v1/ti/matches", h.requireAuth(h.handleTIMatches))
-	mux.HandleFunc("/api/v1/ti/stats", h.requireAuth(h.handleTIStats))
-	mux.HandleFunc("/api/v1/ti/simulate", h.requireRoles(h.handleTISimulate, "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/ti/feeds", h.requireWriteRoles(h.requireModule("threat_intel", h.handleTIFeeds), "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/ti/feeds/", h.requireWriteRoles(h.requireModule("threat_intel", h.handleTIFeedDetail), "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/ti/feeds/sync-all", h.requireRoles(h.requireModule("threat_intel", h.handleTIFeedsSyncAll), "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/ti/indicators", h.requireWriteRoles(h.requireModule("threat_intel", h.handleTIIndicators), "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/ti/indicators/", h.requireWriteRoles(h.requireModule("threat_intel", h.handleTIIndicatorDetail), "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/ti/matches", h.requireAuth(h.requireModule("threat_intel", h.handleTIMatches)))
+	mux.HandleFunc("/api/v1/ti/stats", h.requireAuth(h.requireModule("threat_intel", h.handleTIStats)))
+	mux.HandleFunc("/api/v1/ti/simulate", h.requireRoles(h.requireModule("threat_intel", h.handleTISimulate), "Security Analyst", "TenantAdmin"))
 
 	// User & Entity Behavior Analytics - UEBA (Phase R)
-	mux.HandleFunc("/api/v1/ueba/stats", h.requireAuth(h.handleUEBAStats))
-	mux.HandleFunc("/api/v1/ueba/leaderboard", h.requireAuth(h.handleUEBARiskLeaderboard))
-	mux.HandleFunc("/api/v1/ueba/profiles", h.requireAuth(h.handleUEBAProfiles))
-	mux.HandleFunc("/api/v1/ueba/anomalies", h.requireAuth(h.handleUEBAAnomalies))
-	mux.HandleFunc("/api/v1/ueba/simulate", h.requireRoles(h.handleUEBASimulate, "Security Analyst", "TenantAdmin"))
-	mux.HandleFunc("/api/v1/ueba/reset-risk", h.requireRoles(h.handleUEBAResetRisk, "Security Analyst", "TenantAdmin"))
-	mux.HandleFunc("/api/v1/ueba/geoip/status", h.requireAuth(h.handleUEBAGeoIPStatus))
-	mux.HandleFunc("/api/v1/ueba/geoip/upload", h.requireRootSuperAdmin(h.handleUEBAGeoIPUpload))
+	mux.HandleFunc("/api/v1/ueba/stats", h.requireAuth(h.requireModule("ueba", h.handleUEBAStats)))
+	mux.HandleFunc("/api/v1/ueba/leaderboard", h.requireAuth(h.requireModule("ueba", h.handleUEBARiskLeaderboard)))
+	mux.HandleFunc("/api/v1/ueba/profiles", h.requireAuth(h.requireModule("ueba", h.handleUEBAProfiles)))
+	mux.HandleFunc("/api/v1/ueba/anomalies", h.requireAuth(h.requireModule("ueba", h.handleUEBAAnomalies)))
+	mux.HandleFunc("/api/v1/ueba/simulate", h.requireRoles(h.requireModule("ueba", h.handleUEBASimulate), "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/ueba/reset-risk", h.requireRoles(h.requireModule("ueba", h.handleUEBAResetRisk), "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/ueba/geoip/status", h.requireAuth(h.requireModule("ueba", h.handleUEBAGeoIPStatus)))
+	mux.HandleFunc("/api/v1/ueba/geoip/upload", h.requireRootSuperAdmin(h.requireModule("ueba", h.handleUEBAGeoIPUpload)))
 
 	mux.HandleFunc("/api/v1/endpoint/tasks", h.requireAuth(h.handleEndpointTasks))
 	mux.HandleFunc("/api/v1/endpoint/tasks/stream", h.requireAuth(h.handleEndpointTaskStreamWS))
@@ -444,21 +454,29 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/endpoint/tasks/", h.requireAuth(h.handleEndpointTaskDetail))
 
 	// Remote Access Reverse Proxy Tunnel, Interactive Shell & Dual-Mode RDP/SSH (Milestones 3 & 4)
-	mux.HandleFunc("/api/v1/endpoint/remote/capabilities", h.requireAuth(h.handleRemoteCapabilities))
-	mux.HandleFunc("/api/v1/endpoint/remote/shell/start", h.requireRoles(h.handleRemoteShellStart, "Security Analyst", "TenantAdmin"))
-	mux.HandleFunc("/api/v1/endpoint/remote/shell/ws", h.requireRoles(h.handleRemoteShellWS, "Security Analyst", "TenantAdmin"))
-	mux.HandleFunc("/api/v1/endpoint/remote/rdp/native", h.requireRoles(h.handleRemoteNativeProxyStart, "Security Analyst", "TenantAdmin"))
-	mux.HandleFunc("/api/v1/endpoint/remote/rdp/file", h.requireRoles(h.handleRemoteRDPFileDownload, "Security Analyst", "TenantAdmin"))
-	mux.HandleFunc("/api/v1/endpoint/remote/rdp/html5/start", h.requireRoles(h.handleRemoteHTML5Start, "Security Analyst", "TenantAdmin"))
-	mux.HandleFunc("/api/v1/endpoint/remote/rdp/ws", h.requireRoles(h.handleRemoteHTML5WS, "Security Analyst", "TenantAdmin"))
-	mux.HandleFunc("/api/v1/endpoint/remote/sessions", h.requireAuth(h.handleRemoteSessionsList))
-	mux.HandleFunc("/api/v1/endpoint/remote/sessions/terminate", h.requireRoles(h.handleRemoteSessionTerminate, "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/endpoint/remote/capabilities", h.requireAuth(h.requireModule("remote_pam", h.handleRemoteCapabilities)))
+	mux.HandleFunc("/api/v1/endpoint/remote/shell/start", h.requireRoles(h.requireModule("remote_pam", h.handleRemoteShellStart), "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/endpoint/remote/shell/ws", h.requireRoles(h.requireModule("remote_pam", h.handleRemoteShellWS), "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/endpoint/remote/rdp/native", h.requireRoles(h.requireModule("remote_pam", h.handleRemoteNativeProxyStart), "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/endpoint/remote/rdp/file", h.requireRoles(h.requireModule("remote_pam", h.handleRemoteRDPFileDownload), "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/endpoint/remote/rdp/html5/start", h.requireRoles(h.requireModule("remote_pam", h.handleRemoteHTML5Start), "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/endpoint/remote/rdp/ws", h.requireRoles(h.requireModule("remote_pam", h.handleRemoteHTML5WS), "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/endpoint/remote/sessions", h.requireAuth(h.requireModule("remote_pam", h.handleRemoteSessionsList)))
+	mux.HandleFunc("/api/v1/endpoint/remote/sessions/terminate", h.requireRoles(h.requireModule("remote_pam", h.handleRemoteSessionTerminate), "Security Analyst", "TenantAdmin"))
+
+	// Offline Modular Licensing & Deployment Mode (MSSP vs Single Customer)
+	mux.HandleFunc("/api/v1/license/status", h.requireAuth(h.handleLicenseStatus))
+	mux.HandleFunc("/api/v1/license/activate", h.requireRoles(h.handleLicenseActivate))
+	mux.HandleFunc("/api/v1/license/deactivate", h.requireRoles(h.handleLicenseDeactivate))
+	mux.HandleFunc("/api/v1/license/deployment-mode", h.requireRoles(h.handleLicenseDeploymentMode))
+	mux.HandleFunc("/api/v1/license/request", h.requireRoles(h.handleLicenseOfflineRequest))
+	mux.HandleFunc("/api/v1/license/public-key", h.requireRoles(h.handleLicensePublicKey))
 
 	// Light PAM Encrypted Credential Vault & Remote Connection Governance Settings
-	mux.HandleFunc("/api/v1/pam/credentials", h.requireRoles(h.handlePAMCredentials, "Security Analyst", "TenantAdmin"))
-	mux.HandleFunc("/api/v1/pam/credentials/reveal", h.requireRoles(h.handlePAMCredentialReveal, "Security Analyst", "TenantAdmin"))
-	mux.HandleFunc("/api/v1/pam/credentials/", h.requireRoles(h.handlePAMCredentialDetail, "Security Analyst", "TenantAdmin"))
-	mux.HandleFunc("/api/v1/pam/settings", h.requireWriteRoles(h.handlePAMSettings, "TenantAdmin"))
+	mux.HandleFunc("/api/v1/pam/credentials", h.requireRoles(h.requireModule("remote_pam", h.handlePAMCredentials), "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/pam/credentials/reveal", h.requireRoles(h.requireModule("remote_pam", h.handlePAMCredentialReveal), "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/pam/credentials/", h.requireRoles(h.requireModule("remote_pam", h.handlePAMCredentialDetail), "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/pam/settings", h.requireWriteRoles(h.requireModule("remote_pam", h.handlePAMSettings), "TenantAdmin"))
 	mux.HandleFunc("/api/v1/endpoint/agents/upgrade", h.requireRoles(h.handleEndpointAgentUpgradeOne, "Security Analyst", "TenantAdmin"))
 	mux.HandleFunc("/api/v1/endpoint/agents/upgrade-all", h.requireRoles(h.handleEndpointAgentUpgradeAll, "Security Analyst", "TenantAdmin"))
 	mux.HandleFunc("/api/v1/endpoint/agents/binaries", h.requireAuth(h.handleEndpointAgentBinaries))
@@ -473,15 +491,15 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/endpoint/groups/assign-policy", h.requireRoles(h.handleEndpointGroupAssignPolicy, "Security Analyst", "TenantAdmin"))
 
 	// SOAR & Automated Playbook Endpoints
-	mux.HandleFunc("/api/v1/soar/stats", h.requireAuth(h.handleSOARStats))
-	mux.HandleFunc("/api/v1/soar/playbooks", h.requireWriteRoles(h.handleSOARPlaybooks, "Security Analyst", "TenantAdmin"))
-	mux.HandleFunc("/api/v1/soar/playbooks/", h.requireWriteRoles(h.handleSOARPlaybookDetail, "Security Analyst", "TenantAdmin"))
-	mux.HandleFunc("/api/v1/soar/playbooks/toggle", h.requireRoles(h.handleSOARPlaybookToggle, "Security Analyst", "TenantAdmin"))
-	mux.HandleFunc("/api/v1/soar/playbooks/run", h.requireRoles(h.handleSOARPlaybookRun, "Security Analyst", "TenantAdmin"))
-	mux.HandleFunc("/api/v1/soar/executions", h.requireAuth(h.handleSOARExecutions))
-	mux.HandleFunc("/api/v1/soar/executions/", h.requireAuth(h.handleSOARExecutionDetail))
-	mux.HandleFunc("/api/v1/soar/executions/approve", h.requireRoles(h.handleSOARExecutionApprove, "Security Analyst", "TenantAdmin"))
-	mux.HandleFunc("/api/v1/soar/executions/reject", h.requireRoles(h.handleSOARExecutionReject, "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/soar/stats", h.requireAuth(h.requireModule("siem_soc", h.handleSOARStats)))
+	mux.HandleFunc("/api/v1/soar/playbooks", h.requireWriteRoles(h.requireModule("siem_soc", h.handleSOARPlaybooks), "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/soar/playbooks/", h.requireWriteRoles(h.requireModule("siem_soc", h.handleSOARPlaybookDetail), "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/soar/playbooks/toggle", h.requireRoles(h.requireModule("siem_soc", h.handleSOARPlaybookToggle), "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/soar/playbooks/run", h.requireRoles(h.requireModule("siem_soc", h.handleSOARPlaybookRun), "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/soar/executions", h.requireAuth(h.requireModule("siem_soc", h.handleSOARExecutions)))
+	mux.HandleFunc("/api/v1/soar/executions/", h.requireAuth(h.requireModule("siem_soc", h.handleSOARExecutionDetail)))
+	mux.HandleFunc("/api/v1/soar/executions/approve", h.requireRoles(h.requireModule("siem_soc", h.handleSOARExecutionApprove), "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/soar/executions/reject", h.requireRoles(h.requireModule("siem_soc", h.handleSOARExecutionReject), "Security Analyst", "TenantAdmin"))
 
 	// Static Assets (Public so login page can load CSS/JS) with Gzip & Cache-Control optimization
 	fs := http.FileServer(http.Dir("./web/static"))

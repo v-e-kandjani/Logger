@@ -2013,6 +2013,8 @@ func (db *DB) EnsureEdgeSchema(ctx context.Context) error {
 	ALTER TABLE tenants ADD COLUMN IF NOT EXISTS retention_days INT NOT NULL DEFAULT 0;
 	ALTER TABLE tenants ADD COLUMN IF NOT EXISTS max_storage_gb INT NOT NULL DEFAULT 0;
 	ALTER TABLE tenants ADD COLUMN IF NOT EXISTS logo_url VARCHAR(255) NOT NULL DEFAULT '';
+	ALTER TABLE tenants ADD COLUMN IF NOT EXISTS sub_company VARCHAR(128) NOT NULL DEFAULT '';
+	ALTER TABLE tenants ADD COLUMN IF NOT EXISTS enabled_modules TEXT NOT NULL DEFAULT '';
 
 	INSERT INTO tenants (slug, name, description, admin_name, admin_email, admin_username, status)
 	VALUES ('default', 'Default Organization (Root)', 'Primary root tenant', 'Root Super Admin', 'admin@syslog.local', 'admin', 'active')
@@ -2196,10 +2198,44 @@ func MaskEdgeToken(token string) string {
 	return token
 }
 
+func parseCSVModules(raw string) []string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	seen := map[string]bool{}
+	for _, p := range parts {
+		m := strings.ToLower(strings.TrimSpace(p))
+		if m != "" && !seen[m] {
+			seen[m] = true
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+func joinCSVModules(mods []string) string {
+	if len(mods) == 0 {
+		return ""
+	}
+	clean := make([]string, 0, len(mods))
+	seen := map[string]bool{}
+	for _, raw := range mods {
+		m := strings.ToLower(strings.TrimSpace(raw))
+		if m != "" && !seen[m] {
+			seen[m] = true
+			clean = append(clean, m)
+		}
+	}
+	return strings.Join(clean, ",")
+}
+
 // ListTenants returns all customer tenant organizations
 func (db *DB) ListTenants(ctx context.Context) ([]*models.Tenant, error) {
 	query := `
-		SELECT id, slug, name, description, admin_name, admin_email, admin_username, status, coalesce(ingest_policy, 'permissive'), max_nodes, max_eps, coalesce(retention_days, 0), coalesce(max_storage_gb, 0), coalesce(logo_url, ''), created_at, updated_at
+		SELECT id, slug, name, description, admin_name, admin_email, admin_username, status, coalesce(ingest_policy, 'permissive'), max_nodes, max_eps, coalesce(retention_days, 0), coalesce(max_storage_gb, 0), coalesce(logo_url, ''), coalesce(sub_company, ''), coalesce(enabled_modules, ''), created_at, updated_at
 		FROM tenants
 		ORDER BY created_at ASC`
 	rows, err := db.pool.Query(ctx, query)
@@ -2210,16 +2246,21 @@ func (db *DB) ListTenants(ctx context.Context) ([]*models.Tenant, error) {
 
 	var list []*models.Tenant
 	for rows.Next() {
-		var t models.Tenant
+		var (
+			t          models.Tenant
+			modulesCSV string
+		)
 		if err := rows.Scan(
 			&t.ID, &t.Slug, &t.Name, &t.Description,
 			&t.AdminName, &t.AdminEmail, &t.AdminUsername,
 			&t.Status, &t.IngestPolicy, &t.MaxNodes, &t.MaxEPS,
 			&t.RetentionDays, &t.MaxStorageGB, &t.LogoURL,
+			&t.SubCompany, &modulesCSV,
 			&t.CreatedAt, &t.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
+		t.EnabledModules = parseCSVModules(modulesCSV)
 		list = append(list, &t)
 	}
 	return list, rows.Err()
@@ -2228,15 +2269,19 @@ func (db *DB) ListTenants(ctx context.Context) ([]*models.Tenant, error) {
 // GetTenantBySlug returns a tenant by its unique slug identifier
 func (db *DB) GetTenantBySlug(ctx context.Context, slug string) (*models.Tenant, error) {
 	query := `
-		SELECT id, slug, name, description, admin_name, admin_email, admin_username, status, coalesce(ingest_policy, 'permissive'), max_nodes, max_eps, coalesce(retention_days, 0), coalesce(max_storage_gb, 0), coalesce(logo_url, ''), created_at, updated_at
+		SELECT id, slug, name, description, admin_name, admin_email, admin_username, status, coalesce(ingest_policy, 'permissive'), max_nodes, max_eps, coalesce(retention_days, 0), coalesce(max_storage_gb, 0), coalesce(logo_url, ''), coalesce(sub_company, ''), coalesce(enabled_modules, ''), created_at, updated_at
 		FROM tenants
 		WHERE slug = $1`
-	var t models.Tenant
+	var (
+		t          models.Tenant
+		modulesCSV string
+	)
 	err := db.pool.QueryRow(ctx, query, slug).Scan(
 		&t.ID, &t.Slug, &t.Name, &t.Description,
 		&t.AdminName, &t.AdminEmail, &t.AdminUsername,
 		&t.Status, &t.IngestPolicy, &t.MaxNodes, &t.MaxEPS,
 		&t.RetentionDays, &t.MaxStorageGB, &t.LogoURL,
+		&t.SubCompany, &modulesCSV,
 		&t.CreatedAt, &t.UpdatedAt,
 	)
 	if err != nil {
@@ -2245,6 +2290,7 @@ func (db *DB) GetTenantBySlug(ctx context.Context, slug string) (*models.Tenant,
 		}
 		return nil, err
 	}
+	t.EnabledModules = parseCSVModules(modulesCSV)
 	return &t, nil
 }
 
@@ -2278,13 +2324,14 @@ func (db *DB) CreateTenant(ctx context.Context, t *models.Tenant, initialAdminPa
 	t.UpdatedAt = time.Now()
 
 	query := `
-		INSERT INTO tenants (id, slug, name, description, admin_name, admin_email, admin_username, status, ingest_policy, max_nodes, max_eps, retention_days, max_storage_gb, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`
+		INSERT INTO tenants (id, slug, name, description, admin_name, admin_email, admin_username, status, ingest_policy, max_nodes, max_eps, retention_days, max_storage_gb, sub_company, enabled_modules, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`
 	_, err := db.pool.Exec(ctx, query,
 		t.ID, t.Slug, t.Name, t.Description,
 		t.AdminName, t.AdminEmail, t.AdminUsername,
 		t.Status, t.IngestPolicy, t.MaxNodes, t.MaxEPS,
 		t.RetentionDays, t.MaxStorageGB,
+		strings.TrimSpace(t.SubCompany), joinCSVModules(t.EnabledModules),
 		t.CreatedAt, t.UpdatedAt,
 	)
 	if err != nil {
@@ -2295,7 +2342,7 @@ func (db *DB) CreateTenant(ctx context.Context, t *models.Tenant, initialAdminPa
 	if t.AdminUsername != "" && initialAdminPass != "" {
 		u := &models.User{
 			Username:      t.AdminUsername,
-			FullName:      t.AdminName,
+			FullName:      t.Name + " Admin",
 			Email:         t.AdminEmail,
 			Role:          "Administrator",
 			IsEnabled:     true,
@@ -2303,13 +2350,49 @@ func (db *DB) CreateTenant(ctx context.Context, t *models.Tenant, initialAdminPa
 			TenantSlug:    t.Slug,
 			IsTenantAdmin: true,
 		}
-		if u.FullName == "" {
-			u.FullName = t.Name + " Admin"
+		if t.AdminName != "" {
+			u.FullName = t.AdminName
 		}
 		_ = db.CreateUser(ctx, u, initialAdminPass)
 	}
 
 	return nil
+}
+
+// UpdateTenantLicenseModules updates sub-company name and licensed module entitlements for a sub-tenant.
+func (db *DB) UpdateTenantLicenseModules(ctx context.Context, slug, subCompany string, updateSubCompany bool, modules []string, updateModules bool) error {
+	query := `
+		UPDATE tenants
+		SET sub_company = CASE WHEN $1 THEN $2 ELSE sub_company END,
+		    enabled_modules = CASE WHEN $3 THEN $4 ELSE enabled_modules END,
+		    updated_at = NOW()
+		WHERE slug = $5`
+	tag, err := db.pool.Exec(ctx, query, updateSubCompany, strings.TrimSpace(subCompany), updateModules, joinCSVModules(modules), slug)
+	if err != nil {
+		return fmt.Errorf("updating tenant modules: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("tenant '%s' not found", slug)
+	}
+	return nil
+}
+
+// SyncSingleCustomerRootTenant updates the default tenant display name & sub-company for single-customer deployments.
+func (db *DB) SyncSingleCustomerRootTenant(ctx context.Context, customerName, subCompany string) {
+	name := strings.TrimSpace(customerName)
+	sub := strings.TrimSpace(subCompany)
+	if name == "" {
+		return
+	}
+	display := name
+	if sub != "" {
+		display = name + " — " + sub
+	}
+	_, _ = db.pool.Exec(ctx, `
+		UPDATE tenants
+		SET name = $1, sub_company = $2, updated_at = NOW()
+		WHERE slug = 'default'
+	`, display, sub)
 }
 
 // UpdateTenantQuotas updates all operational resource constraints and retention policies for a tenant

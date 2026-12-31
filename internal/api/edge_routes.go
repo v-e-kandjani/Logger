@@ -1047,22 +1047,33 @@ func (h *Handler) handleTenants(w http.ResponseWriter, r *http.Request) {
 
 	case http.MethodPost:
 		var req struct {
-			Slug             string `json:"slug"`
-			Name             string `json:"name"`
-			Description      string `json:"description"`
-			AdminName        string `json:"admin_name"`
-			AdminEmail       string `json:"admin_email"`
-			AdminUsername    string `json:"admin_username"`
-			AdminInitialPass string `json:"admin_initial_pass"`
-			IngestPolicy     string `json:"ingest_policy"`
-			MaxNodes         int    `json:"max_nodes"`
-			MaxEPS           int    `json:"max_eps"`
-			RetentionDays    int    `json:"retention_days"`
-			MaxStorageGB     int    `json:"max_storage_gb"`
+			Slug             string   `json:"slug"`
+			Name             string   `json:"name"`
+			SubCompany       string   `json:"sub_company"`
+			Description      string   `json:"description"`
+			AdminName        string   `json:"admin_name"`
+			AdminEmail       string   `json:"admin_email"`
+			AdminUsername    string   `json:"admin_username"`
+			AdminInitialPass string   `json:"admin_initial_pass"`
+			IngestPolicy     string   `json:"ingest_policy"`
+			MaxNodes         int      `json:"max_nodes"`
+			MaxEPS           int      `json:"max_eps"`
+			RetentionDays    int      `json:"retention_days"`
+			MaxStorageGB     int      `json:"max_storage_gb"`
+			EnabledModules   []string `json:"enabled_modules"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json: " + err.Error()})
 			return
+		}
+
+		// Enforce MSSP deployment mode & licensed max_tenants quota
+		if h.licenseMgr != nil {
+			existingTenants, _ := h.pgDB.ListTenants(ctx)
+			if licErr := h.licenseMgr.CanCreateTenant(len(existingTenants)); licErr != nil {
+				writeJSON(w, http.StatusPaymentRequired, map[string]string{"error": licErr.Error()})
+				return
+			}
 		}
 
 		name := strings.TrimSpace(req.Name)
@@ -1081,19 +1092,29 @@ func (h *Handler) handleTenants(w http.ResponseWriter, r *http.Request) {
 			policy = "permissive"
 		}
 
+		// Filter sub-tenant modules strictly against platform-licensed modules
+		var allowedSubMods []string
+		if len(req.EnabledModules) > 0 && h.licenseMgr != nil {
+			allowedSubMods = h.licenseMgr.EffectiveModules(req.EnabledModules, false)
+		} else {
+			allowedSubMods = req.EnabledModules
+		}
+
 		t := &models.Tenant{
-			Slug:          slug,
-			Name:          name,
-			Description:   strings.TrimSpace(req.Description),
-			AdminName:     strings.TrimSpace(req.AdminName),
-			AdminEmail:    strings.TrimSpace(req.AdminEmail),
-			AdminUsername: strings.TrimSpace(req.AdminUsername),
-			Status:        "active",
-			IngestPolicy:  policy,
-			MaxNodes:      req.MaxNodes,
-			MaxEPS:        req.MaxEPS,
-			RetentionDays: req.RetentionDays,
-			MaxStorageGB:  req.MaxStorageGB,
+			Slug:           slug,
+			Name:           name,
+			SubCompany:     strings.TrimSpace(req.SubCompany),
+			Description:    strings.TrimSpace(req.Description),
+			AdminName:      strings.TrimSpace(req.AdminName),
+			AdminEmail:     strings.TrimSpace(req.AdminEmail),
+			AdminUsername:  strings.TrimSpace(req.AdminUsername),
+			Status:         "active",
+			IngestPolicy:   policy,
+			MaxNodes:       req.MaxNodes,
+			MaxEPS:         req.MaxEPS,
+			RetentionDays:  req.RetentionDays,
+			MaxStorageGB:   req.MaxStorageGB,
+			EnabledModules: allowedSubMods,
 		}
 
 		if err := h.pgDB.CreateTenant(ctx, t, strings.TrimSpace(req.AdminInitialPass)); err != nil {
@@ -1115,12 +1136,14 @@ func (h *Handler) handleTenants(w http.ResponseWriter, r *http.Request) {
 
 	case http.MethodPut:
 		var req struct {
-			Slug          string  `json:"slug"`
-			IngestPolicy  *string `json:"ingest_policy"`
-			MaxNodes      *int    `json:"max_nodes"`
-			MaxEPS        *int    `json:"max_eps"`
-			RetentionDays *int    `json:"retention_days"`
-			MaxStorageGB  *int    `json:"max_storage_gb"`
+			Slug           string    `json:"slug"`
+			SubCompany     *string   `json:"sub_company"`
+			IngestPolicy   *string   `json:"ingest_policy"`
+			MaxNodes       *int      `json:"max_nodes"`
+			MaxEPS         *int      `json:"max_eps"`
+			RetentionDays  *int      `json:"retention_days"`
+			MaxStorageGB   *int      `json:"max_storage_gb"`
+			EnabledModules *[]string `json:"enabled_modules"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json: " + err.Error()})
@@ -1165,6 +1188,24 @@ func (h *Handler) handleTenants(w http.ResponseWriter, r *http.Request) {
 		if err := h.pgDB.UpdateTenantQuotas(ctx, slug, maxNodes, maxEPS, retentionDays, maxStorageGB, policy); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "updating quotas: " + err.Error()})
 			return
+		}
+		if req.SubCompany != nil || req.EnabledModules != nil {
+			subCo := ""
+			if req.SubCompany != nil {
+				subCo = *req.SubCompany
+			}
+			var mods []string
+			if req.EnabledModules != nil {
+				if h.licenseMgr != nil && len(*req.EnabledModules) > 0 {
+					mods = h.licenseMgr.EffectiveModules(*req.EnabledModules, slug == "default")
+				} else {
+					mods = *req.EnabledModules
+				}
+			}
+			if mErr := h.pgDB.UpdateTenantLicenseModules(ctx, slug, subCo, req.SubCompany != nil, mods, req.EnabledModules != nil); mErr != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "updating tenant modules: " + mErr.Error()})
+				return
+			}
 		}
 		_ = h.deviceCache.Refresh(ctx)
 		h.recordAudit(r, "TENANT_QUOTA_UPDATE", "tenant/"+slug, "SUCCESS", map[string]interface{}{

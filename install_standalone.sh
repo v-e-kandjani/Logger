@@ -51,6 +51,10 @@ NON_INTERACTIVE=false
 CLI_APP_PORT="8080"
 CLI_ADMIN_PASS="admin5651!"
 CLI_ADMIN_USER="admin"
+CLI_DEPLOY_MODE=""
+CLI_CUSTOMER_NAME=""
+CLI_SUB_COMPANY=""
+CLI_LICENSE_FILE=""
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -70,6 +74,22 @@ while [[ $# -gt 0 ]]; do
             CLI_ADMIN_USER="$2"
             shift 2
             ;;
+        --mode)
+            CLI_DEPLOY_MODE="$2"
+            shift 2
+            ;;
+        --customer)
+            CLI_CUSTOMER_NAME="$2"
+            shift 2
+            ;;
+        --sub-company)
+            CLI_SUB_COMPANY="$2"
+            shift 2
+            ;;
+        --license)
+            CLI_LICENSE_FILE="$2"
+            shift 2
+            ;;
         -h|--help)
             echo "Usage: sudo bash install_standalone.sh [OPTIONS]"
             echo ""
@@ -78,6 +98,10 @@ while [[ $# -gt 0 ]]; do
             echo "  --port <PORT>                      Web dashboard port (default: 8080)"
             echo "  --admin-user <USER>                Initial admin username (default: admin)"
             echo "  --admin-pass <PASSWORD>            Initial admin password (default: admin5651!)"
+            echo "  --mode <mssp|single>               Deployment mode: mssp (multi-tenant) or single (one customer + sub-company)"
+            echo "  --customer <NAME>                  Licensed customer organization name"
+            echo "  --sub-company <NAME>               Specific sub-company / subsidiary name (for single mode)"
+            echo "  --license <PATH>                   Optional offline signed license file (.lic) to install"
             echo "  -h, --help                         Show this help message"
             exit 0
             ;;
@@ -118,6 +142,11 @@ CH_DB="syslog"
 CH_USER="default"
 CH_PASS=""
 
+DEPLOY_MODE="${CLI_DEPLOY_MODE:-${LOGSEAL_DEPLOY_MODE:-mssp}}"
+CUSTOMER_NAME="${CLI_CUSTOMER_NAME:-${LOGSEAL_CUSTOMER_NAME:-}}"
+SUB_COMPANY="${CLI_SUB_COMPANY:-${LOGSEAL_SUB_COMPANY:-}}"
+LICENSE_FILE="${CLI_LICENSE_FILE:-${LOGSEAL_LICENSE_FILE:-}}"
+
 if [[ "$NON_INTERACTIVE" != "true" ]]; then
     echo ""
     echo -e "${BOLD}${BLUE}--- 1. Deployment Parameters ---${NC}"
@@ -130,8 +159,31 @@ if [[ "$NON_INTERACTIVE" != "true" ]]; then
     read -rp "Enter Initial Administrator Password [default: ${ADMIN_PASS}]: " input_pass
     ADMIN_PASS="${input_pass:-$ADMIN_PASS}"
 
+    if [[ -z "$CLI_DEPLOY_MODE" ]]; then
+        echo ""
+        echo "Select Deployment Mode:"
+        echo "  [1] MSSP (Multi-Tenant Platform — manage multiple customer sub-tenants)"
+        echo "  [2] Single Customer (Dedicated deployment for one customer & specific sub-company)"
+        read -rp "Choice [1/2, default: 1]: " mode_choice
+        if [[ "$mode_choice" == "2" ]]; then DEPLOY_MODE="single"; else DEPLOY_MODE="mssp"; fi
+    fi
+    if [[ "$DEPLOY_MODE" == "single" ]]; then
+        if [[ -z "$CUSTOMER_NAME" ]]; then read -rp "Enter Customer Organization Name: " CUSTOMER_NAME; fi
+        if [[ -z "$SUB_COMPANY" ]]; then read -rp "Enter Specific Sub-Company / Subsidiary Name (optional): " SUB_COMPANY; fi
+    elif [[ -z "$CUSTOMER_NAME" ]]; then
+        read -rp "Enter MSSP Operator Name [default: Valtrivo MSSP]: " input_mssp_name
+        CUSTOMER_NAME="${input_mssp_name:-Valtrivo MSSP}"
+    fi
+    if [[ -z "$LICENSE_FILE" ]]; then
+        read -rp "Path to Offline Signed License File (.lic) [optional, Enter for Evaluation]: " LICENSE_FILE
+    fi
+
     echo ""
     echo -e "${BOLD}Summary of configuration:${NC}"
+    echo "  Deployment Mode      : ${DEPLOY_MODE}"
+    if [[ -n "$CUSTOMER_NAME" ]]; then echo "  Customer / Org       : ${CUSTOMER_NAME}"; fi
+    if [[ -n "$SUB_COMPANY" ]]; then echo "  Sub-Company          : ${SUB_COMPANY}"; fi
+    if [[ -n "$LICENSE_FILE" ]]; then echo "  Offline License File : ${LICENSE_FILE}"; else echo "  Offline License File : Evaluation Mode"; fi
     echo "  Install Directory    : ${INSTALL_DIR}"
     echo "  Web UI Port          : ${APP_PORT}"
     echo "  PostgreSQL DB / User : ${PG_DB} / ${PG_USER} (localhost:5432)"
@@ -308,7 +360,24 @@ CGO_ENABLED=0 go build -trimpath \
     -o "${INSTALL_DIR}/bin/syslog-platform" ./cmd/server/main.go
 
 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "${INSTALL_DIR}/bin/logseal-proxy" ./cmd/proxy/main.go
-chmod +x "${INSTALL_DIR}/bin/syslog-platform" "${INSTALL_DIR}/bin/logseal-proxy"
+CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "${INSTALL_DIR}/bin/logseal-keygen" ./cmd/logseal-keygen/main.go
+chmod +x "${INSTALL_DIR}/bin/syslog-platform" "${INSTALL_DIR}/bin/logseal-proxy" "${INSTALL_DIR}/bin/logseal-keygen"
+
+# Persist Deployment Mode & optional Offline License (.lic)
+cat << EOF > "${INSTALL_DIR}/config/deployment.json"
+{
+  "deployment_mode": "${DEPLOY_MODE}",
+  "customer_name": "${CUSTOMER_NAME}",
+  "sub_company": "${SUB_COMPANY}",
+  "configured_at": "$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
+}
+EOF
+chmod 600 "${INSTALL_DIR}/config/deployment.json"
+if [[ -n "$LICENSE_FILE" && -f "$LICENSE_FILE" ]]; then
+    cp "$LICENSE_FILE" "${INSTALL_DIR}/config/license.lic"
+    chmod 600 "${INSTALL_DIR}/config/license.lic"
+    success "Installed offline signed license to ${INSTALL_DIR}/config/license.lic"
+fi
 
 # Write version metadata for dynamic runtime inspection
 cat << EOF > "${INSTALL_DIR}/config/.version_info"
