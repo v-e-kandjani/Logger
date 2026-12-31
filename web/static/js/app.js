@@ -9714,6 +9714,10 @@ async function loadEndpointPatches() {
             return;
         }
 
+        // Load PatchMon Fleet Host Matrix & Maintenance Schedules alongside patch rows
+        loadFleetPatchHosts();
+        loadPatchSchedules();
+
         const data = await res.json();
         const patches = data.patches || [];
         const summary = data.summary || {};
@@ -9782,6 +9786,16 @@ async function loadEndpointPatches() {
                     </div>`;
             }
 
+            const verInfo = (p.current_version || p.available_version)
+                ? `<div style="font-family: var(--font-mono); font-size: 10.5px; color: #38bdf8; margin-top: 2px;">${escapeHtml(p.current_version || '?')} ➔ ${escapeHtml(p.available_version || 'latest')}</div>`
+                : '';
+            const pkgBadge = p.package_manager
+                ? `<span class="badge" style="font-size: 9.5px; background: rgba(56,189,248,0.16); color: #38bdf8; margin-left: 4px;">${escapeHtml(p.package_manager.toUpperCase())}</span>`
+                : '';
+            const secBadge = p.is_security
+                ? `<span class="badge badge-danger" style="font-size: 9.5px; margin-left: 4px;">SEC</span>`
+                : '';
+
             return `
                 <tr>
                     <td>
@@ -9789,7 +9803,8 @@ async function loadEndpointPatches() {
                         <div style="font-size: 11px; color: var(--text-muted);">${escapeHtml(p.agent_ip || '')}</div>
                     </td>
                     <td>
-                        <strong style="font-family: var(--font-mono); color: var(--accent);">${escapeHtml(p.kb_id || p.patch_id)}</strong>
+                        <strong style="font-family: var(--font-mono); color: var(--accent);">${escapeHtml(p.kb_id || p.patch_id)}</strong>${pkgBadge}${secBadge}
+                        ${verInfo}
                     </td>
                     <td style="max-width: 320px; font-size: 12px; line-height: 1.4;">
                         <div style="font-weight: 600;">${escapeHtml(patchTitle)}</div>
@@ -9828,6 +9843,384 @@ async function triggerPatchScan() {
         showToast('Hata: ' + err.message, 'error');
     }
 }
+
+// --- PatchMon Fleet Patch Matrix, Live Stream & Maintenance Schedules ---
+let activePatchStreamWS = null;
+let activePatchStreamState = { taskId: '', taskType: '', hostname: '', scope: 'security_only', done: false };
+
+async function loadFleetPatchHosts() {
+    const tbody = document.getElementById('ep-patchmon-hosts-tbody');
+    if (!tbody) return;
+    const t = window.i18n ? window.i18n.t.bind(window.i18n) : (k) => k;
+    try {
+        const tenant = currentTenantContext || localStorage.getItem('active_tenant_slug') || 'default';
+        const search = document.getElementById('ep-patchmon-hosts-search')?.value || '';
+        const res = await fetch(`/api/v1/endpoint/patches/hosts?tenant=${encodeURIComponent(tenant)}&search=${encodeURIComponent(search)}`);
+        if (!res.ok) {
+            tbody.innerHTML = `<tr><td colspan="8" class="text-center" style="color: var(--accent-red); padding: 16px;">HTTP ${res.status}</td></tr>`;
+            return;
+        }
+        const data = await res.json();
+        const hosts = data.hosts || [];
+        if (hosts.length === 0) {
+            tbody.innerHTML = `<tr><td colspan="8" class="text-center" style="color: var(--text-muted); padding: 18px;">${escapeHtml(t('patchmon_no_hosts'))}</td></tr>`;
+            return;
+        }
+        tbody.innerHTML = hosts.map(h => {
+            const onlineDot = h.status === 'online'
+                ? '<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#10b981;margin-right:6px;"></span>'
+                : '<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#64748b;margin-right:6px;"></span>';
+            const pkgMgr = h.package_manager
+                ? `<span class="badge" style="background: rgba(56,189,248,0.16); color: #38bdf8; font-family: var(--font-mono);">${escapeHtml(h.package_manager)}</span>`
+                : `<span style="color: var(--text-muted); font-size: 11px;">-</span>`;
+            const secPill = h.security_updates > 0
+                ? `<span class="badge badge-danger" style="font-weight: 700;">${h.security_updates}</span>`
+                : `<span class="badge badge-success">0</span>`;
+            const regPill = h.regular_updates > 0
+                ? `<span class="badge badge-warning" style="font-weight: 700;">${h.regular_updates}</span>`
+                : `<span style="color: var(--text-muted); font-size: 12px;">0</span>`;
+            const rebootBadge = h.reboot_required
+                ? `<span class="badge badge-danger" style="font-weight: 700;">🔄 ${escapeHtml(t('lbl_required'))}</span>`
+                : `<span style="color: var(--text-muted); font-size: 11px;">-</span>`;
+            const safeHost = escapeHtml(h.hostname || '-').replace(/'/g, '&#39;');
+            const safeId = escapeHtml(h.agent_id);
+            const rebootBtn = h.reboot_required
+                ? `<button class="btn btn-sm btn-danger" style="font-size: 10.5px; padding: 3px 8px;" onclick="rebootEndpoint('${safeId}', '${safeHost}')" title="${escapeHtml(t('btn_reboot_endpoint'))}"><i class="fas fa-power-off"></i></button>`
+                : '';
+
+            return `
+                <tr>
+                    <td>
+                        <div style="font-weight: 600;">${onlineDot}${escapeHtml(h.hostname || '-')}</div>
+                        <div style="font-size: 11px; color: var(--text-muted);">${escapeHtml(h.ip_address || '')} · <span style="font-family: var(--font-mono);">${escapeHtml(h.agent_version || '')}</span></div>
+                    </td>
+                    <td style="font-size: 12px;">
+                        <div>${escapeHtml(h.os_name || h.os_type || '-')}</div>
+                        <div style="font-size: 10.5px; color: var(--text-muted); font-family: var(--font-mono);">${escapeHtml(h.kernel_version || '')}</div>
+                    </td>
+                    <td>${pkgMgr}</td>
+                    <td>${secPill}</td>
+                    <td>${regPill}</td>
+                    <td>${rebootBadge}</td>
+                    <td style="font-size: 11px; color: var(--text-muted);">${h.last_inventory ? formatDateTime(h.last_inventory) : '-'}</td>
+                    <td style="text-align: right; white-space: nowrap;">
+                        <div style="display: inline-flex; gap: 5px; align-items: center;">
+                            <button class="btn btn-sm btn-outline" style="font-size: 10.5px; padding: 3px 8px;" onclick="triggerHostDryRun('${safeId}', '${safeHost}', 'security_only')" title="${escapeHtml(t('patchmon_btn_dryrun_tip'))}">
+                                <i class="fas fa-flask"></i> ${escapeHtml(t('patchmon_btn_dryrun'))}
+                            </button>
+                            <button class="btn btn-sm btn-warning" style="font-size: 10.5px; padding: 3px 8px; font-weight: 600;" onclick="triggerHostPatchUpgrade('${safeId}', '${safeHost}', 'security_only')">
+                                <i class="fas fa-shield-alt"></i> ${escapeHtml(t('patchmon_btn_sec_upgrade'))}
+                            </button>
+                            <button class="btn btn-sm btn-primary" style="font-size: 10.5px; padding: 3px 8px; font-weight: 600;" onclick="triggerHostPatchUpgrade('${safeId}', '${safeHost}', 'all')">
+                                <i class="fas fa-arrow-circle-up"></i> ${escapeHtml(t('patchmon_btn_all_upgrade'))}
+                            </button>
+                            ${rebootBtn}
+                        </div>
+                    </td>
+                </tr>
+            `;
+        }).join('');
+    } catch (err) {
+        console.error('Error loading PatchMon fleet hosts:', err);
+        tbody.innerHTML = `<tr><td colspan="8" class="text-center" style="color: var(--accent-red); padding: 16px;">${escapeHtml(err.message)}</td></tr>`;
+    }
+}
+
+async function triggerHostDryRun(agentId, hostname, scope = 'security_only') {
+    const t = window.i18n ? window.i18n.t.bind(window.i18n) : (k) => k;
+    try {
+        const res = await fetch('/api/v1/endpoint/patches/dry-run', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ agent_id: agentId, scope })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Dry-run failed');
+        showToast('🧪 ' + t('patchmon_toast_dryrun_queued'), 'success');
+        openTaskLiveStreamModal(data.task_id, { hostname, taskType: 'patch_dry_run', scope });
+    } catch (err) {
+        showToast(err.message, 'error');
+    }
+}
+
+async function triggerHostPatchUpgrade(agentId, hostname, scope = 'security_only') {
+    const t = window.i18n ? window.i18n.t.bind(window.i18n) : (k) => k;
+    const isEn = window.i18n && window.i18n.currentLang === 'en';
+    const scopeLabel = scope === 'all' ? (isEn ? 'ALL pending packages' : 'TÜM bekleyen paketler') : (isEn ? 'SECURITY updates only' : 'sadece GÜVENLİK güncellemeleri');
+    const msg = isEn
+        ? `Start live remote upgrade (${scopeLabel}) on ${hostname}?`
+        : `${hostname} üzerinde canlı uzaktan yükseltme (${scopeLabel}) başlatılsın mı?`;
+    if (!confirm(msg)) return;
+
+    try {
+        const res = await fetch('/api/v1/endpoint/patches/upgrade-host', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ agent_id: agentId, scope, reboot_after: false })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Upgrade failed');
+        showToast('⚡ ' + t('patchmon_toast_upgrade_queued'), 'success');
+        openTaskLiveStreamModal(data.task_id, { hostname, taskType: data.task_type || 'patch_upgrade_security', scope });
+    } catch (err) {
+        showToast(err.message, 'error');
+    }
+}
+
+function openTaskLiveStreamModal(taskId, opts = {}) {
+    closePatchStreamModal(false);
+    const modal = document.getElementById('modal-patch-stream');
+    const out = document.getElementById('patch-stream-output');
+    const hostEl = document.getElementById('patch-stream-host');
+    const taskEl = document.getElementById('patch-stream-taskid');
+    const statusEl = document.getElementById('patch-stream-status');
+    const approveBar = document.getElementById('patch-stream-approve-bar');
+    const abortBtn = document.getElementById('btn-patch-stream-abort');
+    if (!modal || !out) return;
+
+    const t = window.i18n ? window.i18n.t.bind(window.i18n) : (k) => k;
+    activePatchStreamState = {
+        taskId,
+        taskType: opts.taskType || 'patch_upgrade_security',
+        hostname: opts.hostname || '-',
+        scope: opts.scope || 'security_only',
+        done: false
+    };
+
+    if (hostEl) hostEl.textContent = `${activePatchStreamState.hostname} (${activePatchStreamState.taskType})`;
+    if (taskEl) taskEl.textContent = `Task: ${taskId}`;
+    if (statusEl) {
+        statusEl.className = 'badge badge-info';
+        statusEl.textContent = t('patchmon_status_streaming');
+    }
+    if (approveBar) approveBar.style.display = 'none';
+    if (abortBtn) abortBtn.style.display = 'inline-flex';
+    out.textContent = `[PatchMon] ${t('patchmon_waiting_agent')} (${taskId})...\n`;
+    modal.style.display = 'flex';
+
+    const proto = window.location.protocol === 'https:' ? 'wss://' : 'ws://';
+    const wsUrl = `${proto}${window.location.host}/api/v1/endpoint/tasks/stream?task_id=${encodeURIComponent(taskId)}`;
+    const ws = new WebSocket(wsUrl);
+    activePatchStreamWS = ws;
+
+    ws.onmessage = (evt) => {
+        try {
+            const msg = JSON.parse(evt.data);
+            if (msg.chunk) {
+                out.textContent += msg.chunk;
+                out.scrollTop = out.scrollHeight;
+            }
+            if (msg.done) {
+                activePatchStreamState.done = true;
+                if (statusEl) {
+                    statusEl.className = 'badge badge-success';
+                    statusEl.textContent = t('patchmon_status_completed');
+                }
+                if (abortBtn) abortBtn.style.display = 'none';
+                if (approveBar && activePatchStreamState.taskType === 'patch_dry_run') {
+                    approveBar.style.display = 'flex';
+                }
+                loadFleetPatchHosts();
+            }
+        } catch (_) {}
+    };
+
+    ws.onerror = () => {
+        if (statusEl && !activePatchStreamState.done) {
+            statusEl.className = 'badge badge-warning';
+            statusEl.textContent = t('patchmon_status_reconnecting');
+        }
+    };
+
+    ws.onclose = () => {
+        if (activePatchStreamWS === ws) activePatchStreamWS = null;
+    };
+}
+
+function closePatchStreamModal(hide = true) {
+    if (activePatchStreamWS) {
+        try { activePatchStreamWS.close(); } catch (_) {}
+        activePatchStreamWS = null;
+    }
+    if (hide) {
+        const modal = document.getElementById('modal-patch-stream');
+        if (modal) modal.style.display = 'none';
+    }
+}
+
+async function abortStreamingTask() {
+    if (!activePatchStreamState.taskId) return;
+    const t = window.i18n ? window.i18n.t.bind(window.i18n) : (k) => k;
+    try {
+        const res = await fetch('/api/v1/endpoint/tasks/cancel', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ task_id: activePatchStreamState.taskId })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Abort failed');
+        showToast('🛑 ' + t('patchmon_toast_abort_sent'), 'warning');
+    } catch (err) {
+        showToast(err.message, 'error');
+    }
+}
+
+async function approveDryRunTask() {
+    if (!activePatchStreamState.taskId) return;
+    const t = window.i18n ? window.i18n.t.bind(window.i18n) : (k) => k;
+    const rebootAfter = !!document.getElementById('patch-stream-reboot-after')?.checked;
+    try {
+        const res = await fetch('/api/v1/endpoint/patches/approve-dry-run', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                dry_run_task_id: activePatchStreamState.taskId,
+                reboot_after: rebootAfter
+            })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Approval failed');
+        showToast('✓ ' + t('patchmon_toast_approved'), 'success');
+        openTaskLiveStreamModal(data.task_id, {
+            hostname: activePatchStreamState.hostname,
+            taskType: data.task_type || 'patch_upgrade_security',
+            scope: activePatchStreamState.scope
+        });
+    } catch (err) {
+        showToast(err.message, 'error');
+    }
+}
+
+function togglePatchScheduleForm() {
+    const form = document.getElementById('patchmon-sched-form');
+    if (!form) return;
+    form.style.display = form.style.display === 'none' ? 'block' : 'none';
+}
+
+async function loadPatchSchedules() {
+    const tbody = document.getElementById('ep-patch-schedules-tbody');
+    if (!tbody) return;
+    const t = window.i18n ? window.i18n.t.bind(window.i18n) : (k) => k;
+    try {
+        const tenant = currentTenantContext || localStorage.getItem('active_tenant_slug') || 'default';
+        const res = await fetch(`/api/v1/endpoint/patches/schedules?tenant=${encodeURIComponent(tenant)}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        const items = data.schedules || [];
+        if (items.length === 0) {
+            tbody.innerHTML = `<tr><td colspan="8" class="text-center" style="color: var(--text-muted); padding: 14px;">${escapeHtml(t('patchmon_no_schedules'))}</td></tr>`;
+            return;
+        }
+        const dayNames = [t('day_sun'), t('day_mon'), t('day_tue'), t('day_wed'), t('day_thu'), t('day_fri'), t('day_sat')];
+        tbody.innerHTML = items.map(s => {
+            const scopeBadge = s.scope === 'all'
+                ? `<span class="badge badge-info">${escapeHtml(t('patchmon_opt_all_updates'))}</span>`
+                : `<span class="badge badge-danger">${escapeHtml(t('patchmon_opt_security_only'))}</span>`;
+            const hourStr = String(s.run_hour).padStart(2, '0') + ':00 UTC';
+            const freqStr = s.frequency === 'weekly'
+                ? `${escapeHtml(t('patchmon_freq_weekly'))} · ${escapeHtml(dayNames[s.day_of_week] || '')} ${hourStr}`
+                : `${escapeHtml(s.frequency)} · ${hourStr}`;
+            const flags = [
+                s.dry_run_first ? `<span class="badge" style="background:rgba(56,189,248,0.16);color:#38bdf8;">Dry-Run</span>` : `<span class="badge badge-warning">Live</span>`,
+                s.auto_reboot ? `<span class="badge badge-danger" style="margin-left:4px;">Auto-Reboot</span>` : ''
+            ].join('');
+            const statusBadge = s.is_enabled
+                ? `<span class="badge badge-success">${escapeHtml(t('lbl_active'))}</span>`
+                : `<span class="badge" style="background: rgba(148,163,184,0.2);">${escapeHtml(t('lbl_paused'))}</span>`;
+            const safeId = escapeHtml(s.id);
+            return `
+                <tr>
+                    <td style="font-weight: 600;">${escapeHtml(s.name)}</td>
+                    <td>${scopeBadge}</td>
+                    <td style="font-size: 12px;">${freqStr}</td>
+                    <td style="font-family: var(--font-mono); font-size: 11.5px;">${escapeHtml((s.target_os || 'all').toUpperCase())}</td>
+                    <td>${flags}</td>
+                    <td style="font-size: 11.5px; color: var(--text-muted);">${s.next_run_at ? formatDateTime(s.next_run_at) : '-'}</td>
+                    <td>${statusBadge}</td>
+                    <td style="text-align: right; white-space: nowrap;">
+                        <button class="btn btn-sm btn-outline" style="font-size: 11px; padding: 2px 8px;" onclick="togglePatchSchedule('${safeId}')">${s.is_enabled ? escapeHtml(t('btn_pause')) : escapeHtml(t('btn_enable'))}</button>
+                        <button class="btn btn-sm btn-danger" style="font-size: 11px; padding: 2px 8px; margin-left: 4px;" onclick="deletePatchSchedule('${safeId}')"><i class="fas fa-trash"></i></button>
+                    </td>
+                </tr>
+            `;
+        }).join('');
+    } catch (err) {
+        console.error('Error loading patch schedules:', err);
+    }
+}
+
+async function createPatchSchedule() {
+    const t = window.i18n ? window.i18n.t.bind(window.i18n) : (k) => k;
+    const name = (document.getElementById('pm-sched-name')?.value || '').trim();
+    if (!name) {
+        showToast(t('patchmon_err_name_req'), 'warning');
+        return;
+    }
+    const payload = {
+        name,
+        scope: document.getElementById('pm-sched-scope')?.value || 'security_only',
+        frequency: document.getElementById('pm-sched-freq')?.value || 'weekly',
+        run_hour: parseInt(document.getElementById('pm-sched-hour')?.value || '3', 10),
+        day_of_week: parseInt(document.getElementById('pm-sched-dow')?.value || '0', 10),
+        target_os: document.getElementById('pm-sched-os')?.value || 'all',
+        dry_run_first: !!document.getElementById('pm-sched-dryrun')?.checked,
+        auto_reboot: !!document.getElementById('pm-sched-reboot')?.checked
+    };
+    try {
+        const res = await fetch('/api/v1/endpoint/patches/schedules', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed to create schedule');
+        document.getElementById('pm-sched-name').value = '';
+        togglePatchScheduleForm();
+        showToast('✓ ' + t('patchmon_toast_sched_created'), 'success');
+        loadPatchSchedules();
+    } catch (err) {
+        showToast(err.message, 'error');
+    }
+}
+
+async function togglePatchSchedule(id) {
+    try {
+        const res = await fetch('/api/v1/endpoint/patches/schedules/toggle', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id })
+        });
+        if (!res.ok) throw new Error('Toggle failed');
+        loadPatchSchedules();
+    } catch (err) {
+        showToast(err.message, 'error');
+    }
+}
+
+async function deletePatchSchedule(id) {
+    const isEn = window.i18n && window.i18n.currentLang === 'en';
+    if (!confirm(isEn ? 'Delete this patch maintenance schedule?' : 'Bu bakım penceresi silinsin mi?')) return;
+    try {
+        const res = await fetch(`/api/v1/endpoint/patches/schedules/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        if (!res.ok) throw new Error('Delete failed');
+        loadPatchSchedules();
+    } catch (err) {
+        showToast(err.message, 'error');
+    }
+}
+
+window.loadFleetPatchHosts = loadFleetPatchHosts;
+window.triggerHostDryRun = triggerHostDryRun;
+window.triggerHostPatchUpgrade = triggerHostPatchUpgrade;
+window.openTaskLiveStreamModal = openTaskLiveStreamModal;
+window.closePatchStreamModal = closePatchStreamModal;
+window.abortStreamingTask = abortStreamingTask;
+window.approveDryRunTask = approveDryRunTask;
+window.togglePatchScheduleForm = togglePatchScheduleForm;
+window.loadPatchSchedules = loadPatchSchedules;
+window.createPatchSchedule = createPatchSchedule;
+window.togglePatchSchedule = togglePatchSchedule;
+window.deletePatchSchedule = deletePatchSchedule;
 
 async function triggerAgentUpgradeAll() {
     const isEn = typeof currentLang !== 'undefined' && currentLang === 'en';

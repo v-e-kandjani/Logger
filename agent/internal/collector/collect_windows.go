@@ -94,6 +94,32 @@ func collectPlatformSpecific(req *models.AgentInventoryRequest) {
 
 	// 3. Collect Installed Patches / HotFixes via WMIC or PowerShell
 	collectWindowsPatches(req)
+
+	// 4. Collect Pending Windows Updates via WUA COM API (PatchMon parity)
+	req.PackageManager = "wua"
+	collectWindowsPendingUpdates(req)
+}
+
+func collectWindowsPendingUpdates(req *models.AgentInventoryRequest) {
+	psScript := `
+		$ErrorActionPreference = 'SilentlyContinue'
+		$session = New-Object -ComObject Microsoft.Update.Session
+		$searcher = $session.CreateUpdateSearcher()
+		$result = $searcher.Search("IsInstalled=0 and IsHidden=0")
+		foreach ($u in $result.Updates) {
+			$kb = ''
+			if ($u.KBArticleIDs.Count -gt 0) { $kb = 'KB' + $u.KBArticleIDs.Item(0) } else { $kb = $u.Identity.UpdateID }
+			$sev = if ($u.MsrcSeverity) { $u.MsrcSeverity } else { 'Medium' }
+			$reb = if ($u.RebootRequired) { 'true' } else { 'false' }
+			$title = ($u.Title -replace '\|', ' ')
+			Write-Output "$kb|$title|$sev|$reb"
+		}
+	`
+	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", psScript)
+	if out, err := cmd.Output(); err == nil {
+		req.PendingUpdates = ParseWindowsPendingUpdates(string(out))
+		req.PendingUpdatesChecked = true
+	}
 }
 
 func collectWindowsPatches(req *models.AgentInventoryRequest) {

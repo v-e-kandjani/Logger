@@ -42,6 +42,7 @@ type Agent struct {
 	netmonScanner            *netmon.Scanner
 	ransomTicker             *time.Ticker
 	shield                   *ransomware.Shield
+	runningTasks             sync.Map // taskID string -> context.CancelFunc
 	upgradeMu                sync.Mutex
 	isUpgrading              bool
 	lastUpgradeAttempt       time.Time

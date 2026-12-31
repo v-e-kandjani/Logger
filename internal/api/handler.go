@@ -83,6 +83,7 @@ type Handler struct {
 	siemEngine       *correlation.Engine
 	tiEngine         *ti.Engine
 	uebaEngine       *ueba.Engine
+	taskStreamHub    *TaskStreamHub
 
 	manualArchiving   atomic.Bool
 	archiveMu         sync.Mutex
@@ -150,6 +151,7 @@ func NewHandler(
 		authLimiter:      NewAuthRateLimiter(authRateLimitMaxAttempts, authRateLimitWindow),
 		resultCache:      cache.GetResultCache(),
 		quotaEnforcer:    quota.NewQuotaEnforcer(pg),
+		taskStreamHub:    NewTaskStreamHub(),
 	}
 
 	if ae != nil {
@@ -160,6 +162,7 @@ func NewHandler(
 	if pg != nil {
 		h.cveSyncer = cve.NewSyncer(pg)
 		go h.cveSyncer.StartScheduler(context.Background())
+		h.startPatchScheduleLoop(context.Background())
 	}
 
 	return h
@@ -333,6 +336,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/agent/v1/network", h.requireAgentAuth(h.handleEndpointAgentNetwork))
 	mux.HandleFunc("/api/agent/v1/ransomware", h.requireAgentAuth(h.handleEndpointAgentRansomware))
 	mux.HandleFunc("/api/agent/v1/tasks/result", h.requireAgentAuth(h.handleAgentTaskResult))
+	mux.HandleFunc("/api/agent/v1/tasks/stream", h.requireAgentAuth(h.handleAgentTaskStream))
 
 	// Protected Endpoint Security Administrative Endpoints
 	mux.HandleFunc("/api/v1/endpoint/dashboard", h.requireAuth(h.handleEndpointDashboard))
@@ -353,6 +357,13 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/endpoint/cve/sync", h.requireRoles(h.handleEndpointCVESync, "Security Analyst", "TenantAdmin"))
 	mux.HandleFunc("/api/v1/endpoint/cve/schedule", h.requireWriteRoles(h.handleEndpointCVESchedule, "Security Analyst", "TenantAdmin"))
 	mux.HandleFunc("/api/v1/endpoint/patches", h.requireAuth(h.handleEndpointPatches))
+	mux.HandleFunc("/api/v1/endpoint/patches/hosts", h.requireAuth(h.handleEndpointPatchHosts))
+	mux.HandleFunc("/api/v1/endpoint/patches/dry-run", h.requireRoles(h.handleEndpointPatchDryRun, "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/endpoint/patches/approve-dry-run", h.requireRoles(h.handleEndpointPatchApproveDryRun, "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/endpoint/patches/upgrade-host", h.requireRoles(h.handleEndpointPatchUpgradeHost, "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/endpoint/patches/schedules", h.requireWriteRoles(h.handleEndpointPatchSchedules, "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/endpoint/patches/schedules/toggle", h.requireRoles(h.handleEndpointPatchScheduleToggle, "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/endpoint/patches/schedules/", h.requireRoles(h.handleEndpointPatchScheduleDelete, "Security Analyst", "TenantAdmin"))
 	mux.HandleFunc("/api/v1/endpoint/patches/scan", h.requireRoles(h.handleEndpointPatchesScan, "Security Analyst", "TenantAdmin"))
 	mux.HandleFunc("/api/v1/endpoint/patches/deploy", h.requireRoles(h.handleEndpointPatchDeploy, "Security Analyst", "TenantAdmin"))
 	mux.HandleFunc("/api/v1/endpoint/patches/batch-deploy", h.requireRoles(h.handleEndpointBatchPatchDeploy, "Security Analyst", "TenantAdmin"))
@@ -415,6 +426,8 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/ueba/geoip/upload", h.requireRootSuperAdmin(h.handleUEBAGeoIPUpload))
 
 	mux.HandleFunc("/api/v1/endpoint/tasks", h.requireAuth(h.handleEndpointTasks))
+	mux.HandleFunc("/api/v1/endpoint/tasks/stream", h.requireAuth(h.handleEndpointTaskStreamWS))
+	mux.HandleFunc("/api/v1/endpoint/tasks/cancel", h.requireRoles(h.handleEndpointTaskCancel, "Security Analyst", "TenantAdmin"))
 	mux.HandleFunc("/api/v1/endpoint/tasks/", h.requireAuth(h.handleEndpointTaskDetail))
 	mux.HandleFunc("/api/v1/endpoint/agents/upgrade", h.requireRoles(h.handleEndpointAgentUpgradeOne, "Security Analyst", "TenantAdmin"))
 	mux.HandleFunc("/api/v1/endpoint/agents/upgrade-all", h.requireRoles(h.handleEndpointAgentUpgradeAll, "Security Analyst", "TenantAdmin"))

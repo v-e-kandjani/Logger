@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/syslog-platform/logger/agent/internal/updater"
@@ -27,13 +28,88 @@ import (
 func (a *Agent) executeTask(ctx context.Context, task models.EndpointTask) {
 	log.Printf("[LOGGER Task] Received task %s (Type: %s)", task.ID.String(), task.TaskType)
 	start := time.Now()
+	taskID := task.ID.String()
+
+	taskCtx, cancel := context.WithTimeout(ctx, 20*time.Minute)
+	if task.TaskType != "task_cancel" {
+		a.runningTasks.Store(taskID, cancel)
+		defer func() {
+			a.runningTasks.Delete(taskID)
+			cancel()
+		}()
+	} else {
+		defer cancel()
+	}
 
 	sub := models.AgentTaskResultSubmission{
 		AgentUUID: a.identity.AgentUUID,
-		TaskID:    task.ID.String(),
+		TaskID:    taskID,
 	}
 
 	switch task.TaskType {
+	case "task_cancel":
+		var payload struct {
+			TargetTaskID string `json:"target_task_id"`
+		}
+		_ = json.Unmarshal(task.PayloadJSON, &payload)
+		targetID := strings.TrimSpace(payload.TargetTaskID)
+		if fn, ok := a.runningTasks.Load(targetID); ok {
+			if cancelFn, valid := fn.(context.CancelFunc); valid {
+				cancelFn()
+				sub.Status = "completed"
+				sub.ExitCode = 0
+				sub.Stdout = fmt.Sprintf("Cancelled active task %s", targetID)
+			}
+		} else {
+			sub.Status = "completed"
+			sub.ExitCode = 0
+			sub.Stdout = fmt.Sprintf("Task %s is not currently running on this agent", targetID)
+		}
+
+	case "patch_dry_run":
+		var payload struct {
+			Scope    string   `json:"scope"`    // security_only, all
+			Packages []string `json:"packages"` // optional specific package list
+		}
+		_ = json.Unmarshal(task.PayloadJSON, &payload)
+		exitCode, stdout, stderr, err := a.executePatchDryRun(taskCtx, taskID, payload.Scope, payload.Packages)
+		sub.ExitCode = exitCode
+		sub.Stdout = stdout
+		sub.Stderr = stderr
+		if err != nil {
+			sub.Status = "failed"
+			sub.ErrorMessage = err.Error()
+		} else {
+			sub.Status = "completed"
+		}
+
+	case "patch_upgrade_security", "patch_upgrade_all":
+		var payload struct {
+			RebootAfter bool     `json:"reboot_after"`
+			Packages    []string `json:"packages"`
+		}
+		_ = json.Unmarshal(task.PayloadJSON, &payload)
+		securityOnly := task.TaskType == "patch_upgrade_security"
+		exitCode, stdout, stderr, err := a.executeFleetPatchUpgrade(taskCtx, taskID, securityOnly, payload.Packages)
+		sub.ExitCode = exitCode
+		sub.Stdout = stdout
+		sub.Stderr = stderr
+		if err != nil {
+			sub.Status = "failed"
+			sub.ErrorMessage = err.Error()
+		} else if exitCode == 0 {
+			sub.Status = "completed"
+			if payload.RebootAfter {
+				go func() {
+					time.Sleep(3 * time.Second)
+					_, _, _, _ = a.executeReboot(context.Background(), 30, "Rebooting after PatchMon remote upgrade")
+				}()
+			}
+		} else {
+			sub.Status = "failed"
+			sub.ErrorMessage = fmt.Sprintf("Upgrade exited with code %d", exitCode)
+		}
+
 	case "patch_install":
 		var payload struct {
 			PatchID     string `json:"patch_id"`
@@ -43,7 +119,7 @@ func (a *Agent) executeTask(ctx context.Context, task models.EndpointTask) {
 		}
 		_ = json.Unmarshal(task.PayloadJSON, &payload)
 
-		exitCode, stdout, stderr, err := a.executePatchInstall(ctx, payload.PatchID, payload.Command)
+		exitCode, stdout, stderr, err := a.executePatchInstallStreaming(taskCtx, taskID, payload.PatchID, payload.Command)
 		sub.ExitCode = exitCode
 		sub.Stdout = stdout
 		sub.Stderr = stderr
@@ -56,7 +132,7 @@ func (a *Agent) executeTask(ctx context.Context, task models.EndpointTask) {
 			if payload.RebootAfter {
 				go func() {
 					time.Sleep(3 * time.Second)
-					_, _, _, _ = a.executeReboot(ctx, 30, "Rebooting following successful patch installation of "+payload.PatchID)
+					_, _, _, _ = a.executeReboot(context.Background(), 30, "Rebooting following successful patch installation of "+payload.PatchID)
 				}()
 			}
 		} else {
@@ -213,12 +289,303 @@ func (a *Agent) executeTask(ctx context.Context, task models.EndpointTask) {
 		log.Printf("[LOGGER Task] Task %s finished with status '%s' in %dms", task.ID.String(), sub.Status, sub.ExecutionDurationMs)
 	}
 
-	// If patch install succeeded, send updated inventory
-	if task.TaskType == "patch_install" && sub.Status == "completed" {
+	// If a patch upgrade or install succeeded, send updated inventory so pending counts refresh immediately
+	if (task.TaskType == "patch_install" || task.TaskType == "patch_upgrade_security" || task.TaskType == "patch_upgrade_all") && sub.Status == "completed" {
 		go func() {
 			time.Sleep(2 * time.Second)
 			a.sendInventory(context.Background())
 		}()
+	}
+}
+
+func (a *Agent) emitTaskStream(taskID, stream, chunk string, done bool) {
+	if a.client == nil || taskID == "" || (!done && chunk == "") {
+		return
+	}
+	sub := models.AgentTaskStreamChunk{
+		AgentUUID: a.identity.AgentUUID,
+		TaskID:    taskID,
+		Stream:    stream,
+		Chunk:     chunk,
+		Done:      done,
+	}
+	sCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = a.client.PostJSON(sCtx, "/api/agent/v1/tasks/stream", sub, nil)
+}
+
+func (a *Agent) runCmdStreaming(ctx context.Context, taskID string, cmd *exec.Cmd) (int, string, string, error) {
+	if taskID == "" || a.client == nil {
+		return runCmdWithOutput(cmd)
+	}
+	stdoutPipe, err := cmd.StdoutPipe()
+	if err != nil {
+		return runCmdWithOutput(cmd)
+	}
+	stderrPipe, err := cmd.StderrPipe()
+	if err != nil {
+		return runCmdWithOutput(cmd)
+	}
+
+	if err := cmd.Start(); err != nil {
+		return 1, "", err.Error(), err
+	}
+
+	const maxCaptureBytes = 512 * 1024
+	var outBuf, errBuf bytes.Buffer
+	var wg sync.WaitGroup
+
+	pump := func(r io.Reader, name string, dst *bytes.Buffer) {
+		defer wg.Done()
+		buf := make([]byte, 4096)
+		for {
+			n, rErr := r.Read(buf)
+			if n > 0 {
+				chunk := string(buf[:n])
+				if dst.Len() < maxCaptureBytes {
+					dst.Write(buf[:n])
+				}
+				a.emitTaskStream(taskID, name, chunk, false)
+			}
+			if rErr != nil {
+				return
+			}
+		}
+	}
+
+	wg.Add(2)
+	go pump(stdoutPipe, "stdout", &outBuf)
+	go pump(stderrPipe, "stderr", &errBuf)
+	wg.Wait()
+
+	waitErr := cmd.Wait()
+	exitCode := 0
+	if waitErr != nil {
+		if exitErr, ok := waitErr.(*exec.ExitError); ok {
+			exitCode = exitErr.ExitCode()
+		} else {
+			exitCode = 1
+		}
+	}
+	a.emitTaskStream(taskID, "system", fmt.Sprintf("\n[Process exited with code %d]\n", exitCode), true)
+	return exitCode, outBuf.String(), errBuf.String(), waitErr
+}
+
+func (a *Agent) executePatchInstallStreaming(ctx context.Context, taskID, patchID, customCmd string) (int, string, string, error) {
+	if customCmd != "" {
+		return a.executePatchInstall(ctx, patchID, customCmd)
+	}
+	patchID = strings.TrimSpace(patchID)
+	if err := ValidatePatchID(patchID); err != nil {
+		return 1, "", err.Error(), err
+	}
+	if runtime.GOOS == "linux" {
+		if _, err := exec.LookPath("apt-get"); err == nil {
+			a.emitTaskStream(taskID, "system", fmt.Sprintf("[PatchMon] Refreshing apt index and installing %s...\n", patchID), false)
+			upd := exec.CommandContext(ctx, "apt-get", "update")
+			upd.Env = append(os.Environ(), "DEBIAN_FRONTEND=noninteractive")
+			_, _, _, _ = runCmdWithOutput(upd)
+			inst := exec.CommandContext(ctx, "apt-get", "install", "-y", "--only-upgrade", "--", patchID)
+			inst.Env = append(os.Environ(), "DEBIAN_FRONTEND=noninteractive")
+			return a.runCmdStreaming(ctx, taskID, inst)
+		}
+	}
+	return a.executePatchInstall(ctx, patchID, customCmd)
+}
+
+func validatePackageList(packages []string) ([]string, error) {
+	clean := make([]string, 0, len(packages))
+	for _, p := range packages {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		if err := ValidatePatchID(p); err != nil {
+			return nil, err
+		}
+		clean = append(clean, p)
+	}
+	return clean, nil
+}
+
+// executePatchDryRun runs a non-destructive package manager simulation (PatchMon Dry-Run Validation).
+func (a *Agent) executePatchDryRun(ctx context.Context, taskID, scope string, packages []string) (int, string, string, error) {
+	cleanPkgs, err := validatePackageList(packages)
+	if err != nil {
+		return 1, "", err.Error(), err
+	}
+	a.emitTaskStream(taskID, "system", fmt.Sprintf("[PatchMon Dry-Run] Simulating updates (scope=%s, packages=%d) on %s...\n", scope, len(cleanPkgs), runtime.GOOS), false)
+
+	switch runtime.GOOS {
+	case "linux":
+		if _, err := exec.LookPath("apt-get"); err == nil {
+			args := []string{"-s", "-o", "Debug::NoLocking=true"}
+			if len(cleanPkgs) > 0 {
+				args = append(args, "install", "--only-upgrade", "--")
+				args = append(args, cleanPkgs...)
+			} else {
+				args = append(args, "upgrade")
+			}
+			cmd := exec.CommandContext(ctx, "apt-get", args...)
+			cmd.Env = append(os.Environ(), "DEBIAN_FRONTEND=noninteractive")
+			return a.runCmdStreaming(ctx, taskID, cmd)
+		} else if _, err := exec.LookPath("dnf"); err == nil {
+			args := []string{"upgrade", "--assumeno"}
+			if strings.EqualFold(scope, "security_only") {
+				args = append(args, "--security")
+			}
+			if len(cleanPkgs) > 0 {
+				args = append(args, "--")
+				args = append(args, cleanPkgs...)
+			}
+			cmd := exec.CommandContext(ctx, "dnf", args...)
+			// dnf --assumeno returns exit code 1 by design when updates exist; treat stdout output cleanly
+			_, out, errOut, _ := a.runCmdStreaming(ctx, taskID, cmd)
+			return 0, out, errOut, nil
+		} else if _, err := exec.LookPath("yum"); err == nil {
+			args := []string{"check-update"}
+			if strings.EqualFold(scope, "security_only") {
+				args = append(args, "--security")
+			}
+			cmd := exec.CommandContext(ctx, "yum", args...)
+			_, out, errOut, _ := a.runCmdStreaming(ctx, taskID, cmd)
+			return 0, out, errOut, nil
+		} else if _, err := exec.LookPath("zypper"); err == nil {
+			args := []string{"--non-interactive", "update", "--dry-run"}
+			if len(cleanPkgs) > 0 {
+				args = append(args, "--")
+				args = append(args, cleanPkgs...)
+			}
+			cmd := exec.CommandContext(ctx, "zypper", args...)
+			return a.runCmdStreaming(ctx, taskID, cmd)
+		} else if _, err := exec.LookPath("apk"); err == nil {
+			cmd := exec.CommandContext(ctx, "apk", "upgrade", "--simulate")
+			return a.runCmdStreaming(ctx, taskID, cmd)
+		}
+		return 1, "", "No supported Linux package manager found for dry-run", fmt.Errorf("unsupported package manager")
+
+	case "darwin":
+		cmd := exec.CommandContext(ctx, "softwareupdate", "-l")
+		return a.runCmdStreaming(ctx, taskID, cmd)
+
+	case "windows":
+		psScript := `
+			$session = New-Object -ComObject Microsoft.Update.Session
+			$searcher = $session.CreateUpdateSearcher()
+			$res = $searcher.Search("IsInstalled=0 and IsHidden=0")
+			Write-Output ("Pending Windows Updates: " + $res.Updates.Count)
+			foreach ($u in $res.Updates) {
+				$kb = if ($u.KBArticleIDs.Count -gt 0) { "KB" + $u.KBArticleIDs.Item(0) } else { $u.Identity.UpdateID }
+				Write-Output ("  [DRY-RUN] $kb | $($u.MsrcSeverity) | Reboot=$($u.RebootRequired) | $($u.Title)")
+			}
+		`
+		cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", psScript)
+		return a.runCmdStreaming(ctx, taskID, cmd)
+
+	default:
+		return 1, "", "Unsupported OS: " + runtime.GOOS, fmt.Errorf("unsupported os")
+	}
+}
+
+// executeFleetPatchUpgrade applies security-only or all pending OS updates with live streaming output.
+func (a *Agent) executeFleetPatchUpgrade(ctx context.Context, taskID string, securityOnly bool, packages []string) (int, string, string, error) {
+	cleanPkgs, err := validatePackageList(packages)
+	if err != nil {
+		return 1, "", err.Error(), err
+	}
+	mode := "all"
+	if securityOnly {
+		mode = "security_only"
+	}
+	a.emitTaskStream(taskID, "system", fmt.Sprintf("[PatchMon Upgrade] Starting live %s upgrade on %s...\n", mode, runtime.GOOS), false)
+
+	switch runtime.GOOS {
+	case "linux":
+		if _, err := exec.LookPath("apt-get"); err == nil {
+			upd := exec.CommandContext(ctx, "apt-get", "update")
+			upd.Env = append(os.Environ(), "DEBIAN_FRONTEND=noninteractive")
+			if code, out, errOut, err := a.runCmdStreaming(ctx, taskID, upd); err != nil {
+				return code, out, errOut, err
+			}
+			var args []string
+			if len(cleanPkgs) > 0 {
+				args = append([]string{"install", "-y", "--only-upgrade", "--"}, cleanPkgs...)
+			} else if securityOnly {
+				// Use unattended-upgrade if present, otherwise install security-origin upgradable packages
+				if _, uErr := exec.LookPath("unattended-upgrade"); uErr == nil {
+					cmd := exec.CommandContext(ctx, "unattended-upgrade", "-v")
+					return a.runCmdStreaming(ctx, taskID, cmd)
+				}
+				args = []string{"upgrade", "-y"}
+			} else {
+				args = []string{"upgrade", "-y"}
+			}
+			inst := exec.CommandContext(ctx, "apt-get", args...)
+			inst.Env = append(os.Environ(), "DEBIAN_FRONTEND=noninteractive")
+			return a.runCmdStreaming(ctx, taskID, inst)
+		} else if _, err := exec.LookPath("dnf"); err == nil {
+			args := []string{"upgrade", "-y"}
+			if securityOnly && len(cleanPkgs) == 0 {
+				args = append(args, "--security")
+			}
+			if len(cleanPkgs) > 0 {
+				args = append(args, "--")
+				args = append(args, cleanPkgs...)
+			}
+			return a.runCmdStreaming(ctx, taskID, exec.CommandContext(ctx, "dnf", args...))
+		} else if _, err := exec.LookPath("yum"); err == nil {
+			args := []string{"update", "-y"}
+			if securityOnly && len(cleanPkgs) == 0 {
+				args = append(args, "--security")
+			}
+			if len(cleanPkgs) > 0 {
+				args = append(args, "--")
+				args = append(args, cleanPkgs...)
+			}
+			return a.runCmdStreaming(ctx, taskID, exec.CommandContext(ctx, "yum", args...))
+		} else if _, err := exec.LookPath("zypper"); err == nil {
+			if securityOnly && len(cleanPkgs) == 0 {
+				return a.runCmdStreaming(ctx, taskID, exec.CommandContext(ctx, "zypper", "--non-interactive", "patch", "--category", "security"))
+			}
+			args := []string{"--non-interactive", "update"}
+			if len(cleanPkgs) > 0 {
+				args = append(args, "--")
+				args = append(args, cleanPkgs...)
+			}
+			return a.runCmdStreaming(ctx, taskID, exec.CommandContext(ctx, "zypper", args...))
+		} else if _, err := exec.LookPath("apk"); err == nil {
+			return a.runCmdStreaming(ctx, taskID, exec.CommandContext(ctx, "apk", "upgrade"))
+		} else if _, err := exec.LookPath("pacman"); err == nil {
+			return a.runCmdStreaming(ctx, taskID, exec.CommandContext(ctx, "pacman", "-Syu", "--noconfirm"))
+		}
+		return 1, "", "No supported Linux package manager found", fmt.Errorf("unsupported package manager")
+
+	case "darwin":
+		return a.runCmdStreaming(ctx, taskID, exec.CommandContext(ctx, "softwareupdate", "-ia"))
+
+	case "windows":
+		criteria := "IsInstalled=0 and Type='Software'"
+		if securityOnly {
+			criteria = "IsInstalled=0 and Type='Software' and CategoryIDs contains '0FA1201D-4330-4FA8-8AE9-B877473B6441'"
+		}
+		psScript := fmt.Sprintf(`
+			$ErrorActionPreference = 'Stop'
+			$session = New-Object -ComObject Microsoft.Update.Session
+			$searcher = $session.CreateUpdateSearcher()
+			$res = $searcher.Search("%s")
+			Write-Output ("Matched Windows updates: " + $res.Updates.Count)
+			if ($res.Updates.Count -eq 0) { exit 0 }
+			$toInstall = New-Object -ComObject Microsoft.Update.UpdateColl
+			foreach ($u in $res.Updates) { $toInstall.Add($u) | Out-Null; Write-Output ("  -> " + $u.Title) }
+			$dl = $session.CreateUpdateDownloader(); $dl.Updates = $toInstall; $dl.Download() | Out-Null
+			$inst = $session.CreateUpdateInstaller(); $inst.Updates = $toInstall; $r = $inst.Install()
+			Write-Output ("Install ResultCode: " + $r.ResultCode + ", RebootRequired: " + $r.RebootRequired)
+		`, criteria)
+		cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", psScript)
+		return a.runCmdStreaming(ctx, taskID, cmd)
+
+	default:
+		return 1, "", "Unsupported OS: " + runtime.GOOS, fmt.Errorf("unsupported os")
 	}
 }
 

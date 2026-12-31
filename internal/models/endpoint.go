@@ -363,21 +363,86 @@ type AgentHeartbeatResponse struct {
 
 // EndpointPatchItem represents an enriched patch view with host telemetry
 type EndpointPatchItem struct {
-	ID             uuid.UUID  `json:"id"`
-	AgentID        uuid.UUID  `json:"agent_id"`
-	AgentHostname  string     `json:"agent_hostname"`
-	AgentIP        string     `json:"agent_ip"`
-	AgentOS        string     `json:"agent_os"`
-	PatchID        string     `json:"patch_id"`
-	Title          string     `json:"title"`
-	Vendor         string     `json:"vendor"`
-	KBID           string     `json:"kb_id"`
-	Severity       string     `json:"severity"`
-	CVEIDs         []string   `json:"cve_ids"`
-	RequiresReboot bool       `json:"requires_reboot"`
-	Status         string     `json:"status"` // missing, installed, pending_reboot
-	InstalledAt    *time.Time `json:"installed_at,omitempty"`
-	DetectedAt     time.Time  `json:"detected_at"`
+	ID               uuid.UUID  `json:"id"`
+	AgentID          uuid.UUID  `json:"agent_id"`
+	AgentHostname    string     `json:"agent_hostname"`
+	AgentIP          string     `json:"agent_ip"`
+	AgentOS          string     `json:"agent_os"`
+	PatchID          string     `json:"patch_id"`
+	Title            string     `json:"title"`
+	Vendor           string     `json:"vendor"`
+	KBID             string     `json:"kb_id"`
+	Severity         string     `json:"severity"`
+	CVEIDs           []string   `json:"cve_ids"`
+	RequiresReboot   bool       `json:"requires_reboot"`
+	Status           string     `json:"status"` // missing, installed, pending_reboot
+	CurrentVersion   string     `json:"current_version,omitempty"`
+	AvailableVersion string     `json:"available_version,omitempty"`
+	PackageManager   string     `json:"package_manager,omitempty"`
+	IsSecurity       bool       `json:"is_security"`
+	InstalledAt      *time.Time `json:"installed_at,omitempty"`
+	DetectedAt       time.Time  `json:"detected_at"`
+}
+
+// FleetPatchHostSummary aggregates PatchMon-style pending update counts per managed endpoint.
+type FleetPatchHostSummary struct {
+	AgentID         uuid.UUID  `json:"agent_id"`
+	Hostname        string     `json:"hostname"`
+	IPAddress       string     `json:"ip_address"`
+	OSType          string     `json:"os_type"`
+	OSName          string     `json:"os_name"`
+	KernelVersion   string     `json:"kernel_version"`
+	AgentVersion    string     `json:"agent_version"`
+	Status          string     `json:"status"`
+	PackageManager  string     `json:"package_manager"`
+	SecurityUpdates int        `json:"security_updates"`
+	RegularUpdates  int        `json:"regular_updates"`
+	TotalUpdates    int        `json:"total_updates"`
+	InstalledCount  int        `json:"installed_count"`
+	RebootRequired  bool       `json:"reboot_required"`
+	LastInventory   *time.Time `json:"last_inventory,omitempty"`
+}
+
+// PatchSchedule defines a PatchMon-style automated maintenance window policy.
+type PatchSchedule struct {
+	ID          uuid.UUID  `json:"id"`
+	TenantSlug  string     `json:"tenant_slug"`
+	Name        string     `json:"name"`
+	Description string     `json:"description"`
+	Scope       string     `json:"scope"`       // security_only, all
+	Frequency   string     `json:"frequency"`   // daily, weekly, monthly, patch_tuesday
+	RunHour     int        `json:"run_hour"`    // 0-23 UTC
+	DayOfWeek   int        `json:"day_of_week"` // 0=Sun..6=Sat
+	TargetOS    string     `json:"target_os"`   // all, linux, windows, darwin
+	AutoReboot  bool       `json:"auto_reboot"`
+	DryRunFirst bool       `json:"dry_run_first"`
+	IsEnabled   bool       `json:"is_enabled"`
+	LastRunAt   *time.Time `json:"last_run_at,omitempty"`
+	NextRunAt   *time.Time `json:"next_run_at,omitempty"`
+	CreatedBy   string     `json:"created_by"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
+}
+
+// AgentPendingUpdate represents an available OS/package update discovered natively by the agent.
+type AgentPendingUpdate struct {
+	PackageName      string `json:"package_name"`
+	Title            string `json:"title"`
+	CurrentVersion   string `json:"current_version"`
+	AvailableVersion string `json:"available_version"`
+	PackageManager   string `json:"package_manager"` // apt, dnf, yum, zypper, apk, pacman, wua, winget, softwareupdate
+	IsSecurity       bool   `json:"is_security"`
+	Severity         string `json:"severity"` // CRITICAL, HIGH, MEDIUM, LOW
+	RequiresReboot   bool   `json:"requires_reboot"`
+}
+
+// AgentTaskStreamChunk carries live stdout/stderr output from a running remote agent task.
+type AgentTaskStreamChunk struct {
+	AgentUUID string `json:"agent_uuid"`
+	TaskID    string `json:"task_id"`
+	Stream    string `json:"stream"` // stdout, stderr, system
+	Chunk     string `json:"chunk"`
+	Done      bool   `json:"done,omitempty"`
 }
 
 type PatchComplianceSummary struct {
@@ -405,8 +470,11 @@ type AgentInventoryRequest struct {
 	SystemInfo    map[string]interface{} `json:"system_info,omitempty"`
 	HardwareInfo  map[string]interface{} `json:"hardware_info,omitempty"`
 	NetworkInfo   map[string]interface{} `json:"network_info,omitempty"`
-	Software      []AgentSoftwareItem    `json:"software"`
-	Patches       []AgentPatchItem       `json:"patches"`
+	Software              []AgentSoftwareItem    `json:"software"`
+	Patches               []AgentPatchItem       `json:"patches"`
+	PendingUpdates        []AgentPendingUpdate   `json:"pending_updates,omitempty"`
+	PendingUpdatesChecked bool                   `json:"pending_updates_checked,omitempty"`
+	PackageManager        string                 `json:"package_manager,omitempty"`
 }
 
 type AgentSoftwareItem struct {

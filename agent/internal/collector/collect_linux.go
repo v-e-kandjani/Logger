@@ -55,6 +55,8 @@ func collectPlatformSpecific(req *models.AgentInventoryRequest) {
 					})
 				}
 			}
+			req.PackageManager = "apt"
+			collectLinuxPendingUpdates(req)
 			return
 		}
 	}
@@ -82,4 +84,52 @@ func collectPlatformSpecific(req *models.AgentInventoryRequest) {
 			}
 		}
 	}
+
+	collectLinuxPendingUpdates(req)
+}
+
+func collectLinuxPendingUpdates(req *models.AgentInventoryRequest) {
+	switch {
+	case hasBinary("apt"):
+		req.PackageManager = "apt"
+		if out, err := exec.Command("apt", "list", "--upgradable").Output(); err == nil {
+			req.PendingUpdates = ParseAptUpgradable(string(out))
+			req.PendingUpdatesChecked = true
+		}
+	case hasBinary("dnf"):
+		req.PackageManager = "dnf"
+		allOut, _ := exec.Command("dnf", "-q", "check-update").Output()
+		secOut, _ := exec.Command("dnf", "-q", "check-update", "--security").Output()
+		req.PendingUpdates = ParseDnfYumUpdates(string(allOut), string(secOut), "dnf")
+		req.PendingUpdatesChecked = true
+	case hasBinary("yum"):
+		req.PackageManager = "yum"
+		allOut, _ := exec.Command("yum", "-q", "check-update").Output()
+		secOut, _ := exec.Command("yum", "-q", "check-update", "--security").Output()
+		req.PendingUpdates = ParseDnfYumUpdates(string(allOut), string(secOut), "yum")
+		req.PendingUpdatesChecked = true
+	case hasBinary("zypper"):
+		req.PackageManager = "zypper"
+		allOut, _ := exec.Command("zypper", "--non-interactive", "lu").Output()
+		secOut, _ := exec.Command("zypper", "--non-interactive", "list-patches", "--category", "security").Output()
+		req.PendingUpdates = ParseZypperUpdates(string(allOut), string(secOut))
+		req.PendingUpdatesChecked = true
+	case hasBinary("apk"):
+		req.PackageManager = "apk"
+		if out, err := exec.Command("apk", "version", "-l", "<").Output(); err == nil {
+			req.PendingUpdates = ParseApkUpdates(string(out))
+			req.PendingUpdatesChecked = true
+		}
+	case hasBinary("pacman"):
+		req.PackageManager = "pacman"
+		if out, err := exec.Command("pacman", "-Qu").Output(); err == nil {
+			req.PendingUpdates = ParsePacmanUpdates(string(out))
+			req.PendingUpdatesChecked = true
+		}
+	}
+}
+
+func hasBinary(name string) bool {
+	_, err := exec.LookPath(name)
+	return err == nil
 }

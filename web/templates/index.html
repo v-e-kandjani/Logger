@@ -5,12 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Valtrivo LogSeal - Merkezi Log Yönetimi ve Zaman Damgalama</title>
     <link rel="icon" type="image/svg+xml" href="/static/images/favicon.svg">
-    <link rel="stylesheet" href="/static/css/tokens.css?v=1.14.0">
-    <link rel="stylesheet" href="/static/css/theme.css?v=1.14.0">
-    <link rel="stylesheet" href="/static/css/dashboard.css?v=1.14.0">
-    <link rel="stylesheet" href="/static/css/components.css?v=1.14.0">
-    <link rel="stylesheet" href="/static/css/endpoint.css?v=1.14.0">
-    <link rel="stylesheet" href="/static/css/reports.css?v=1.14.0">
+    <link rel="stylesheet" href="/static/css/tokens.css?v=1.14.1">
+    <link rel="stylesheet" href="/static/css/theme.css?v=1.14.1">
+    <link rel="stylesheet" href="/static/css/dashboard.css?v=1.14.1">
+    <link rel="stylesheet" href="/static/css/components.css?v=1.14.1">
+    <link rel="stylesheet" href="/static/css/endpoint.css?v=1.14.1">
+    <link rel="stylesheet" href="/static/css/reports.css?v=1.14.1">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
@@ -25,7 +25,7 @@
                     <img id="sidebar-brand-logo" src="/static/images/logo.svg" width="34" height="34" alt="Valtrivo LogSeal" style="display: block;">
                 </div>
                 <div class="brand-text">
-                    <h2>Valtrivo LogSeal <span class="badge badge-secondary" id="brand-version" style="font-size: 10px; font-weight: 600; vertical-align: middle;">v1.14.0</span></h2>
+                    <h2>Valtrivo LogSeal <span class="badge badge-secondary" id="brand-version" style="font-size: 10px; font-weight: 600; vertical-align: middle;">v1.14.1</span></h2>
                     <span style="font-size: 11px; color: var(--text-muted); display: block; margin-top: 2px;" data-i18n="app_subtitle">Merkezi Log Yönetimi ve Zaman Damgalama</span>
                     <span style="font-size: 10px; color: var(--accent); display: block; font-style: italic; margin-top: 2px;" data-i18n="app_tagline">“Her kayıt, zamanıyla kanıt.”</span>
                 </div>
@@ -1313,6 +1313,139 @@
                             <div class="stat-header" data-i18n="patch_kpi_reboot">Yeniden Başlatma Bekleyen</div>
                             <div class="stat-value" id="patch-stat-reboot" style="color: #ef4444;">0</div>
                             <div class="stat-sub" data-i18n="patch_kpi_reboot_sub">Yeniden Başlatma Gereken Uç Noktalar</div>
+                        </div>
+                    </div>
+
+                    <!-- PatchMon Fleet Host Patch Matrix -->
+                    <div class="panel" style="margin-bottom: 18px; padding: 16px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px;">
+                            <div>
+                                <h4 style="margin: 0; font-size: 14.5px; font-weight: 700;" data-i18n="patchmon_hosts_title">🛡️ PatchMon Filo Yama Matrisi</h4>
+                                <div style="font-size: 11.5px; color: var(--text-muted); margin-top: 2px;" data-i18n="patchmon_hosts_sub">Uç nokta başına bekleyen güvenlik/normal paketler, simülasyon (Dry-Run) ve canlı akışlı uzaktan yükseltme</div>
+                            </div>
+                            <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                                <input type="text" id="ep-patchmon-hosts-search" class="form-control" style="width: 220px; font-size: 12px;" placeholder="Sunucu, IP veya OS ara..." data-i18n-placeholder="patchmon_hosts_search_ph" onkeydown="if(event.key==='Enter') loadFleetPatchHosts();">
+                                <button class="btn btn-sm btn-outline" onclick="loadFleetPatchHosts()"><i class="fas fa-sync-alt"></i> <span data-i18n="btn_refresh">Yenile</span></button>
+                            </div>
+                        </div>
+                        <div style="overflow-x: auto;">
+                            <table class="data-table" id="ep-patchmon-hosts-table">
+                                <thead>
+                                    <tr>
+                                        <th data-i18n="th_affected_endpoint">Uç Nokta</th>
+                                        <th data-i18n="patchmon_th_os_kernel">İşletim Sistemi &amp; Çekirdek</th>
+                                        <th data-i18n="patchmon_th_pkgmgr">Paket Yöneticisi</th>
+                                        <th data-i18n="patchmon_th_sec_updates">Güvenlik</th>
+                                        <th data-i18n="patchmon_th_reg_updates">Diğer</th>
+                                        <th data-i18n="th_reboot_required">Reboot</th>
+                                        <th data-i18n="patchmon_th_last_scan">Son Tarama</th>
+                                        <th style="text-align: right;" data-i18n="th_actions">İşlemler</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="ep-patchmon-hosts-tbody">
+                                    <tr><td colspan="8" class="text-center" style="color: var(--text-muted); padding: 18px;" data-i18n="patchmon_loading_hosts">Filo yama matrisi yükleniyor...</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- Automated Maintenance Schedules -->
+                    <div class="panel" style="margin-bottom: 18px; padding: 16px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 10px;">
+                            <div>
+                                <h4 style="margin: 0; font-size: 14.5px; font-weight: 700;" data-i18n="patchmon_sched_title">📅 Otomatik Bakım Pencereleri (Patch Schedules)</h4>
+                                <div style="font-size: 11.5px; color: var(--text-muted); margin-top: 2px;" data-i18n="patchmon_sched_sub">Günlük, haftalık, aylık veya Patch Tuesday kurallarına göre otomatik Dry-Run ve yama dağıtımı</div>
+                            </div>
+                            <div style="display: flex; gap: 8px; align-items: center;">
+                                <button class="btn btn-sm btn-primary" onclick="togglePatchScheduleForm()"><i class="fas fa-plus"></i> <span data-i18n="patchmon_btn_new_sched">Yeni Bakım Planı</span></button>
+                                <button class="btn btn-sm btn-outline" onclick="loadPatchSchedules()"><i class="fas fa-sync-alt"></i></button>
+                            </div>
+                        </div>
+
+                        <div id="patchmon-sched-form" style="display: none; background: rgba(15,23,42,0.45); border: 1px solid var(--border); border-radius: 8px; padding: 14px; margin-bottom: 12px;">
+                            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px;">
+                                <div>
+                                    <label style="font-size: 11px; color: var(--text-muted); display: block; margin-bottom: 4px;" data-i18n="patchmon_lbl_sched_name">Plan Adı</label>
+                                    <input type="text" id="pm-sched-name" class="form-control" style="font-size: 12px;" placeholder="Örn: Haftalık Linux Güvenlik" data-i18n-placeholder="patchmon_ph_sched_name">
+                                </div>
+                                <div>
+                                    <label style="font-size: 11px; color: var(--text-muted); display: block; margin-bottom: 4px;" data-i18n="patchmon_lbl_scope">Kapsam</label>
+                                    <select id="pm-sched-scope" class="form-control" style="font-size: 12px;">
+                                        <option value="security_only" data-i18n="patchmon_opt_security_only">Sadece Güvenlik Yamaları</option>
+                                        <option value="all" data-i18n="patchmon_opt_all_updates">Tüm Güncellemeler</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label style="font-size: 11px; color: var(--text-muted); display: block; margin-bottom: 4px;" data-i18n="patchmon_lbl_freq">Sıklık</label>
+                                    <select id="pm-sched-freq" class="form-control" style="font-size: 12px;">
+                                        <option value="daily" data-i18n="patchmon_freq_daily">Günlük (Daily)</option>
+                                        <option value="weekly" selected data-i18n="patchmon_freq_weekly">Haftalık (Weekly)</option>
+                                        <option value="monthly" data-i18n="patchmon_freq_monthly">Aylık (Monthly)</option>
+                                        <option value="patch_tuesday" data-i18n="patchmon_freq_pt">Patch Tuesday (+1 Gün)</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label style="font-size: 11px; color: var(--text-muted); display: block; margin-bottom: 4px;" data-i18n="patchmon_lbl_hour">Saat (UTC 0-23)</label>
+                                    <input type="number" id="pm-sched-hour" class="form-control" style="font-size: 12px;" min="0" max="23" value="3">
+                                </div>
+                                <div>
+                                    <label style="font-size: 11px; color: var(--text-muted); display: block; margin-bottom: 4px;" data-i18n="patchmon_lbl_dow">Gün (Haftalık)</label>
+                                    <select id="pm-sched-dow" class="form-control" style="font-size: 12px;">
+                                        <option value="0" data-i18n="day_sun">Pazar</option>
+                                        <option value="1" data-i18n="day_mon">Pazartesi</option>
+                                        <option value="2" data-i18n="day_tue">Salı</option>
+                                        <option value="3" data-i18n="day_wed">Çarşamba</option>
+                                        <option value="4" data-i18n="day_thu">Perşembe</option>
+                                        <option value="5" data-i18n="day_fri">Cuma</option>
+                                        <option value="6" data-i18n="day_sat">Cumartesi</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label style="font-size: 11px; color: var(--text-muted); display: block; margin-bottom: 4px;" data-i18n="patchmon_lbl_os">Hedef OS</label>
+                                    <select id="pm-sched-os" class="form-control" style="font-size: 12px;">
+                                        <option value="all" data-i18n="patchmon_os_all">Tüm Sistemler</option>
+                                        <option value="linux">Linux</option>
+                                        <option value="windows">Windows</option>
+                                        <option value="darwin">macOS</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 12px;">
+                                <div style="display: flex; gap: 16px; align-items: center; font-size: 12px;">
+                                    <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer;">
+                                        <input type="checkbox" id="pm-sched-dryrun" checked>
+                                        <span data-i18n="patchmon_chk_dryrun">Önce Dry-Run (Simülasyon)</span>
+                                    </label>
+                                    <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer;">
+                                        <input type="checkbox" id="pm-sched-reboot">
+                                        <span data-i18n="patchmon_chk_autoreboot">Gerekirse Otomatik Reboot</span>
+                                    </label>
+                                </div>
+                                <div style="display: flex; gap: 8px;">
+                                    <button class="btn btn-sm btn-outline" onclick="togglePatchScheduleForm()" data-i18n="btn_cancel">İptal</button>
+                                    <button class="btn btn-sm btn-primary" onclick="createPatchSchedule()" data-i18n="patchmon_btn_save_sched">Planı Kaydet</button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div style="overflow-x: auto;">
+                            <table class="data-table" id="ep-patch-schedules-table">
+                                <thead>
+                                    <tr>
+                                        <th data-i18n="patchmon_lbl_sched_name">Plan Adı</th>
+                                        <th data-i18n="patchmon_lbl_scope">Kapsam</th>
+                                        <th data-i18n="patchmon_lbl_freq">Sıklık / UTC</th>
+                                        <th data-i18n="patchmon_lbl_os">Hedef OS</th>
+                                        <th data-i18n="patchmon_th_policy">Mod</th>
+                                        <th data-i18n="patchmon_th_next_run">Sonraki Çalışma</th>
+                                        <th data-i18n="th_agent_status">Durum</th>
+                                        <th style="text-align: right;" data-i18n="th_actions">İşlem</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="ep-patch-schedules-tbody">
+                                    <tr><td colspan="8" class="text-center" style="color: var(--text-muted); padding: 14px;" data-i18n="patchmon_no_schedules">Henüz tanımlı otomatik bakım penceresi yok.</td></tr>
+                                </tbody>
+                            </table>
                         </div>
                     </div>
 
@@ -4380,7 +4513,7 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
                 <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); margin-bottom: 20px;">
                     <div class="stat-card">
                         <div class="stat-header" data-i18n="upd_stat_installed_ver">Installed Version</div>
-                        <div class="stat-value" id="upd-current-version" style="font-size: 1.5rem;">v1.14.0</div>
+                        <div class="stat-value" id="upd-current-version" style="font-size: 1.5rem;">v1.14.1</div>
                         <div class="stat-sub">Valtrivo LogSeal Platform</div>
                     </div>
                     <div class="stat-card">
@@ -7534,6 +7667,47 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
         </div>
     </div>
 
+    <!-- MODAL: PatchMon Live Task Stream & Dry-Run Approval -->
+    <div class="modal-backdrop" id="modal-patch-stream" style="display: none;">
+        <div class="modal" style="max-width: 900px; width: 95%; max-height: 88vh; display: flex; flex-direction: column;">
+            <div class="modal-header">
+                <div>
+                    <h3 style="margin: 0; font-size: 1.1rem;" id="patch-stream-title" data-i18n="patchmon_stream_title">📡 Canlı Yama Akışı (PatchMon Live Terminal)</h3>
+                    <div style="font-size: 0.78rem; color: var(--text-muted); margin-top: 3px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+                        <span id="patch-stream-host" style="font-weight: 600; color: var(--text-primary);">-</span>
+                        <span id="patch-stream-taskid" style="font-family: var(--font-mono);"></span>
+                        <span id="patch-stream-status" class="badge badge-info">Connecting...</span>
+                    </div>
+                </div>
+                <button class="btn-close" onclick="closePatchStreamModal()">&times;</button>
+            </div>
+            <div class="modal-body" style="padding: 14px; display: flex; flex-direction: column; gap: 10px; flex: 1; overflow: hidden;">
+                <pre id="patch-stream-output" style="margin: 0; background: #070b14; color: #e2e8f0; border: 1px solid #1e293b; border-radius: 8px; padding: 14px; font-family: var(--font-mono); font-size: 12px; line-height: 1.5; overflow-y: auto; flex: 1; min-height: 320px; max-height: 55vh; white-space: pre-wrap; word-break: break-word;"></pre>
+                <div id="patch-stream-approve-bar" style="display: none; background: rgba(16,185,129,0.1); border: 1px solid rgba(16,185,129,0.35); border-radius: 8px; padding: 10px 14px; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+                    <div style="font-size: 12.5px; color: #a7f3d0;">
+                        <strong data-i18n="patchmon_dryrun_ready">Dry-Run simülasyonu tamamlandı.</strong>
+                        <span data-i18n="patchmon_dryrun_ready_sub">Çıktıyı onaylayıp canlı yükseltmeyi başlatabilirsiniz.</span>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 12px;">
+                        <label style="font-size: 12px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer;">
+                            <input type="checkbox" id="patch-stream-reboot-after">
+                            <span data-i18n="patchmon_chk_reboot_after">Sonrasında Reboot</span>
+                        </label>
+                        <button class="btn btn-sm btn-success" id="btn-patch-stream-approve" onclick="approveDryRunTask()" style="font-weight: 700;">
+                            <i class="fas fa-check-circle"></i> <span data-i18n="patchmon_btn_approve_live">Onayla &amp; Canlı Uygula</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer" style="display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-top: 1px solid var(--border);">
+                <button class="btn btn-sm btn-danger" id="btn-patch-stream-abort" onclick="abortStreamingTask()">
+                    <i class="fas fa-stop-circle"></i> <span data-i18n="patchmon_btn_abort">Çalışan Görevi İptal Et (Abort)</span>
+                </button>
+                <button class="btn btn-sm btn-outline" onclick="closePatchStreamModal()" data-i18n="btn_close">Kapat</button>
+            </div>
+        </div>
+    </div>
+
     <!-- MODAL: Remote Endpoint Tasks History -->
     <div class="modal-backdrop" id="modal-endpoint-tasks" style="display: none;">
         <div class="modal" style="max-width: 960px; width: 95%; max-height: 88vh; display: flex; flex-direction: column;">
@@ -7554,9 +7728,13 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
                             <option value="completed">✓ Tamamlandı (Success)</option>
                             <option value="failed">✕ Başarısız (Failed)</option>
                         </select>
-                        <select id="ep-tasks-type-filter" class="form-control" style="font-size: 12px; width: 150px;" onchange="loadEndpointTasks()">
+                        <select id="ep-tasks-type-filter" class="form-control" style="font-size: 12px; width: 170px;" onchange="loadEndpointTasks()">
                             <option value="" data-i18n="lbl_all_task_types">Tüm Görev Türleri</option>
                             <option value="patch_install">Yama Kurulumu (Patch)</option>
+                            <option value="patch_dry_run">Patch Dry-Run</option>
+                            <option value="patch_upgrade_security">Security Upgrade</option>
+                            <option value="patch_upgrade_all">Full Upgrade</option>
+                            <option value="agent_upgrade">Agent Upgrade</option>
                             <option value="system_reboot">Sistem Yeniden Başlatma</option>
                             <option value="patch_scan">Yama Taraması</option>
                         </select>
@@ -8657,8 +8835,8 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
         </div>
     </div>
 
-    <script src="/static/js/marked.min.js?v=1.14.0"></script>
-    <script src="/static/js/translations.js?v=1.14.0"></script>
-    <script src="/static/js/app.js?v=1.14.0"></script>
+    <script src="/static/js/marked.min.js?v=1.14.1"></script>
+    <script src="/static/js/translations.js?v=1.14.1"></script>
+    <script src="/static/js/app.js?v=1.14.1"></script>
 </body>
 </html>

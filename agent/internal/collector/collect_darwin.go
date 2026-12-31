@@ -43,4 +43,10 @@ func collectPlatformSpecific(req *models.AgentInventoryRequest) {
 			}
 		}
 	}
+
+	req.PackageManager = "softwareupdate"
+	if out, err := exec.Command("softwareupdate", "-l").CombinedOutput(); err == nil {
+		req.PendingUpdates = ParseMacOSSoftwareUpdates(string(out))
+		req.PendingUpdatesChecked = true
+	}
 }

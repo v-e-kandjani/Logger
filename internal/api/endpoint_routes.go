@@ -768,6 +768,16 @@ func (h *Handler) handleAgentTaskResult(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	if h.taskStreamHub != nil && req.TaskID != "" {
+		h.taskStreamHub.Publish(models.AgentTaskStreamChunk{
+			TaskID:    req.TaskID,
+			AgentUUID: agentUUID,
+			Stream:    "system",
+			Chunk:     fmt.Sprintf("\n[PatchMon] Task finished with status=%s (exit=%d)\n", req.Status, req.ExitCode),
+			Done:      true,
+		})
+	}
+
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"ack":     true,
 		"task_id": req.TaskID,

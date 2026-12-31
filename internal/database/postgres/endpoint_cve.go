@@ -39,12 +39,13 @@ func (db *DB) IngestAgentInventory(ctx context.Context, agentUUID string, req mo
 		    architecture = COALESCE(NULLIF($5, ''), architecture),
 		    ip_address = COALESCE(NULLIF($6, ''), ip_address),
 		    mac_address = COALESCE(NULLIF($7, ''), mac_address),
-		    last_seen = $8,
-		    last_inventory = $8,
-		    updated_at = $8
-		WHERE id = $9
+		    package_manager = COALESCE(NULLIF($8, ''), package_manager),
+		    last_seen = $9,
+		    last_inventory = $9,
+		    updated_at = $9
+		WHERE id = $10
 	`, req.OSName, req.OSVersion, req.OSBuild, req.KernelVersion, req.Architecture,
-		req.IPAddress, req.MACAddress, now, agentID)
+		req.IPAddress, req.MACAddress, strings.TrimSpace(req.PackageManager), now, agentID)
 	if err != nil {
 		return nil, fmt.Errorf("updating agent host metadata: %w", err)
 	}
@@ -137,8 +138,101 @@ func (db *DB) IngestAgentInventory(ctx context.Context, agentUUID string, req mo
 		}
 	}
 
+	// 5b. Ingest PatchMon real-time pending OS/package updates
+	if req.PendingUpdatesChecked || len(req.PendingUpdates) > 0 {
+		activePendingIDs := make([]string, 0, len(req.PendingUpdates))
+		agentPkgMgr := strings.TrimSpace(req.PackageManager)
+		for _, upd := range req.PendingUpdates {
+			patchID := strings.TrimSpace(upd.PackageName)
+			if patchID == "" {
+				continue
+			}
+			activePendingIDs = append(activePendingIDs, patchID)
+			title := strings.TrimSpace(upd.Title)
+			if title == "" {
+				if upd.CurrentVersion != "" && upd.AvailableVersion != "" {
+					title = fmt.Sprintf("%s (%s -> %s)", patchID, upd.CurrentVersion, upd.AvailableVersion)
+				} else if upd.AvailableVersion != "" {
+					title = fmt.Sprintf("%s (%s)", patchID, upd.AvailableVersion)
+				} else {
+					title = patchID
+				}
+			}
+			pkgMgr := strings.TrimSpace(upd.PackageManager)
+			if pkgMgr == "" {
+				pkgMgr = agentPkgMgr
+			}
+			vendor := "System"
+			switch strings.ToLower(pkgMgr) {
+			case "wua", "winget":
+				vendor = "Microsoft Corporation"
+			case "softwareupdate":
+				vendor = "Apple Inc."
+			default:
+				if pkgMgr != "" {
+					vendor = strings.ToUpper(pkgMgr) + " Repository"
+				}
+			}
+			severity := strings.ToUpper(strings.TrimSpace(upd.Severity))
+			if severity == "" {
+				if upd.IsSecurity {
+					severity = "HIGH"
+				} else {
+					severity = "MEDIUM"
+				}
+			}
+			kbID := ""
+			if strings.HasPrefix(strings.ToUpper(patchID), "KB") {
+				kbID = strings.ToUpper(patchID)
+			}
+			_, err := db.pool.Exec(ctx, `
+				INSERT INTO endpoint_patches_current (
+					agent_id, tenant_slug, patch_id, kb_id, title, vendor, severity,
+					requires_reboot, status, current_version, available_version,
+					package_manager, is_security, detected_at
+				) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'missing', $9, $10, $11, $12, $13)
+				ON CONFLICT (agent_id, patch_id) DO UPDATE SET
+					kb_id = COALESCE(NULLIF(EXCLUDED.kb_id, ''), endpoint_patches_current.kb_id),
+					title = EXCLUDED.title,
+					vendor = EXCLUDED.vendor,
+					severity = EXCLUDED.severity,
+					requires_reboot = EXCLUDED.requires_reboot,
+					status = 'missing',
+					current_version = EXCLUDED.current_version,
+					available_version = EXCLUDED.available_version,
+					package_manager = EXCLUDED.package_manager,
+					is_security = EXCLUDED.is_security,
+					detected_at = EXCLUDED.detected_at
+			`, agentID, tenantSlug, patchID, kbID, title, vendor, severity,
+				upd.RequiresReboot, upd.CurrentVersion, upd.AvailableVersion,
+				pkgMgr, upd.IsSecurity, now)
+			if err == nil {
+				processedPatches++
+			}
+		}
+
+		// Reconcile previously missing package-manager updates that are no longer pending
+		if req.PendingUpdatesChecked {
+			if len(activePendingIDs) == 0 {
+				_, _ = db.pool.Exec(ctx, `
+					UPDATE endpoint_patches_current
+					SET status = 'installed', installed_at = COALESCE(installed_at, $2)
+					WHERE agent_id = $1 AND status = 'missing' AND package_manager != ''
+				`, agentID, now)
+			} else {
+				_, _ = db.pool.Exec(ctx, `
+					UPDATE endpoint_patches_current
+					SET status = 'installed', installed_at = COALESCE(installed_at, $2)
+					WHERE agent_id = $1 AND status = 'missing' AND package_manager != ''
+					  AND NOT (patch_id = ANY($3))
+				`, agentID, now, activePendingIDs)
+			}
+		}
+	}
+
 	// Ensure recommended Microsoft security patches are present as 'missing' if not already installed
-	_, _ = db.pool.Exec(ctx, `
+	if !req.PendingUpdatesChecked {
+		_, _ = db.pool.Exec(ctx, `
 		INSERT INTO endpoint_patches_current (
 			agent_id, tenant_slug, patch_id, kb_id, title, vendor, severity, cve_ids, requires_reboot, status, detected_at
 		)
@@ -168,7 +262,8 @@ func (db *DB) IngestAgentInventory(ctx context.Context, agentUUID string, req mo
 			WHERE ep.agent_id = a.id AND (ep.patch_id = v.patch_id OR ep.kb_id = v.patch_id)
 		  )
 		ON CONFLICT (agent_id, patch_id) DO NOTHING;
-	`, agentID, now)
+		`, agentID, now)
+	}
 
 	// 6. Correlate with CVE Catalog to produce real-time findings
 	detectedVulns, _ := db.CorrelateAgentVulnerabilities(ctx, agentID, tenantSlug)
@@ -688,11 +783,14 @@ func (db *DB) ListEndpointPatches(ctx context.Context, tenantSlug, status, searc
 			COALESCE(NULLIF(p.vendor, ''), CASE WHEN a.os_type = 'windows' OR p.kb_id LIKE 'KB%%' OR p.patch_id LIKE 'KB%%' THEN 'Microsoft Corporation' ELSE 'System' END) as vendor,
 			COALESCE(p.kb_id, ''),
 			COALESCE(p.severity, 'UNKNOWN'), COALESCE(p.cve_ids, '{}'),
-			p.requires_reboot, p.status, p.installed_at, p.detected_at
+			p.requires_reboot, p.status,
+			COALESCE(p.current_version, ''), COALESCE(p.available_version, ''),
+			COALESCE(p.package_manager, ''), COALESCE(p.is_security, FALSE),
+			p.installed_at, p.detected_at
 		FROM endpoint_patches_current p
 		JOIN endpoint_agents a ON a.id = p.agent_id
 		WHERE %s
-		ORDER BY p.detected_at DESC, p.title ASC
+		ORDER BY p.is_security DESC, p.detected_at DESC, p.title ASC
 		LIMIT $%d OFFSET $%d
 	`, whereClause, argIdx, argIdx+1)
 
@@ -712,7 +810,10 @@ func (db *DB) ListEndpointPatches(ctx context.Context, tenantSlug, status, searc
 			&item.ID, &item.AgentID, &item.AgentHostname, &item.AgentIP, &item.AgentOS,
 			&item.PatchID, &item.Title, &item.Vendor, &item.KBID,
 			&item.Severity, &cveIDs,
-			&item.RequiresReboot, &item.Status, &item.InstalledAt, &item.DetectedAt,
+			&item.RequiresReboot, &item.Status,
+			&item.CurrentVersion, &item.AvailableVersion,
+			&item.PackageManager, &item.IsSecurity,
+			&item.InstalledAt, &item.DetectedAt,
 		)
 		if err == nil {
 			item.CVEIDs = cveIDs

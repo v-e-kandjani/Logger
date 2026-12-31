@@ -362,6 +362,10 @@ func (db *DB) EnsureEndpointSchema(ctx context.Context) error {
 		return err
 	}
 
+	if err := db.EnsurePatchMonSchema(ctx); err != nil {
+		return fmt.Errorf("ensuring PatchMon schema: %w", err)
+	}
+
 	// Backfill missing title and vendor for patches
 	_, _ = db.pool.Exec(ctx, `
 		UPDATE endpoint_patches_current
