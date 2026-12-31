@@ -58,7 +58,17 @@ LogSeal operates alongside NetVault (Network Config Management) and FortiLens (F
 
 ## 6. Code & Asset Hygiene Guidelines
 - **Zero Framework Web Stack**: Keep UI lightweight in native HTML5, CSS3, and ES6 JS (`app.js`, `translations.js`).
+- **No Graphical Symbols in App Titles**: Keep titles clean text-only and use minimal monochrome stroke SVGs for sidebar navigation icons.
+- **Large `web/templates/index.html` Editing Safety**: `index.html` exceeds 10,000 lines; prefer exact-match Node scripts for edits and always verify balanced `<div>` counts (`divOpens === divCloses`), clean `</html>` ending, and zero missing JS-referenced modal IDs before committing.
 - **Encoding Care**: `app.js` and `translations.js` must maintain clean UTF-8 encoding. Do not use scripts that double-encode Turkish characters.
-- **Syntax Validation**: Validate JS changes before commit (e.g. `osascript -l JavaScript -e "..."` or browser headless check).
+- **Syntax Validation**: Validate JS changes before commit (`for f in web/static/js/*.js; do node --check "$f" || exit 1; done`).
 - **Concurrency & Cache Safety**: Ingestion pipeline device maps must use atomic pointer swapping (`atomic.Pointer[deviceMaps]`) without holding mutex locks in hot packet paths.
+
+## 7. Project Memory & Learned Operational Guardrails
+Full engineering history, architecture snapshot, and VPS (`10.34.33.40`) details are maintained in [`docs/development/project-memory.md`](docs/development/project-memory.md):
+- **Portable Offline Licensing**: Licenses (`internal/license/`, `./bin/logseal-license-studio`) are Ed25519-signed and intentionally **NOT bound to Machine ID** (do not re-introduce Machine ID / `.install_id` checks).
+- **ClickHouse Tuning (`config/clickhouse/logseal-tuning.xml`)**: Keep `background_pool_size * background_merges_mutations_concurrency_ratio >=` all `<merge_tree>` free-entry settings and `max_thread_pool_size >= max_thread_pool_free_size` (otherwise ClickHouse exits with code 36). Prefer balanced `ZSTD(2)` hot / `ZSTD(3)` cold codecs over CPU-heavy `ZSTD(9)`.
+- **PostgreSQL Query Performance**: Never wrap `tenant_slug` (`NOT NULL DEFAULT 'default'`) in `COALESCE(tenant_slug, 'default')` inside `WHERE` clauses; always throttle WebSocket-driven UI refreshes and cache aggregate SIEM/SOAR reads.
+- **5651 Legal Archives**: Default interval is **Daily**, compression is **Zstandard (`.jsonl.zst`)** with compact JSONL (`raw_message` preserved 100% verbatim), 5651 retention defaults to **30 days** (`archive_retention_days`), custom exports/reports auto-delete after **4 days**, and real TÜBİTAK KamuSM DER `.zd`/`.tst` sealed archives must never be recompressed in place without explicit opt-in re-sealing.
+- **VPS `10.34.33.40` Corporate SSL**: Sits behind a FortiGate 200E with Deep SSL Inspection; custom CA certificates go in `config/certs/*.{crt,cer,pem}` (gitignored) and are auto-imported by `Dockerfile`.
 
