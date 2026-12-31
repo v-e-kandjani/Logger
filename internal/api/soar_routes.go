@@ -70,6 +70,9 @@ func (h *Handler) handleSOARPlaybooks(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, "Failed saving playbook: "+err.Error())
 			return
 		}
+		if h.soarEngine != nil {
+			h.soarEngine.InvalidatePlaybookCache()
+		}
 		writeJSON(w, http.StatusOK, pb)
 
 	default:
@@ -120,12 +123,18 @@ func (h *Handler) handleSOARPlaybookDetail(w http.ResponseWriter, r *http.Reques
 			writeError(w, http.StatusInternalServerError, "Failed updating playbook: "+err.Error())
 			return
 		}
+		if h.soarEngine != nil {
+			h.soarEngine.InvalidatePlaybookCache()
+		}
 		writeJSON(w, http.StatusOK, pb)
 
 	case http.MethodDelete:
 		if err := h.pgDB.DeletePlaybook(r.Context(), tenant, pbID); err != nil {
 			writeError(w, http.StatusInternalServerError, "Failed deleting playbook: "+err.Error())
 			return
+		}
+		if h.soarEngine != nil {
+			h.soarEngine.InvalidatePlaybookCache()
 		}
 		writeJSON(w, http.StatusOK, map[string]interface{}{"success": true})
 
@@ -160,6 +169,9 @@ func (h *Handler) handleSOARPlaybookToggle(w http.ResponseWriter, r *http.Reques
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Failed toggling playbook: "+err.Error())
 		return
+	}
+	if h.soarEngine != nil {
+		h.soarEngine.InvalidatePlaybookCache()
 	}
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{

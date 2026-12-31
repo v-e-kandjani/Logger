@@ -305,81 +305,109 @@ func (db *DB) CorrelateAgentVulnerabilities(ctx context.Context, agentID uuid.UU
 	}
 	rows.Close()
 
+	if len(softwares) == 0 {
+		return 0, nil
+	}
+
+	// Load CVE catalog ONCE into memory instead of executing N sequential LIKE '%...%' SQL scans
+	type cveEntry struct {
+		CVEID      string
+		Title      string
+		SearchBlob string
+		CVSS       float64
+		Severity   string
+		CISAKEV    bool
+		EPSS       float64
+	}
+	catRows, err := db.pool.Query(ctx, `
+		SELECT cve_id, COALESCE(title, ''), COALESCE(description, ''), COALESCE(cpe_criteria_json::text, ''),
+		       cvss_score, severity, cisa_kev, epss_probability
+		FROM endpoint_cve_catalog
+	`)
+	if err != nil {
+		return 0, err
+	}
+	var catalog []cveEntry
+	for catRows.Next() {
+		var (
+			cveID, title, desc, cpe, severity string
+			cvss, epss                        float64
+			cisaKev                           bool
+		)
+		if catRows.Scan(&cveID, &title, &desc, &cpe, &cvss, &severity, &cisaKev, &epss) == nil {
+			catalog = append(catalog, cveEntry{
+				CVEID:      cveID,
+				Title:      title,
+				SearchBlob: strings.ToLower(title + " " + desc + " " + cpe),
+				CVSS:       cvss,
+				Severity:   severity,
+				CISAKEV:    cisaKev,
+				EPSS:       epss,
+			})
+		}
+	}
+	catRows.Close()
+
 	now := time.Now().UTC()
 	detectedCount := 0
 
 	for _, sw := range softwares {
-		swLower := strings.ToLower(sw.Name)
-
-		// Search matching CVEs in catalog by title, description, or criteria
-		cveRows, err := db.pool.Query(ctx, `
-			SELECT cve_id, title, cvss_score, severity, cisa_kev, epss_probability
-			FROM endpoint_cve_catalog
-			WHERE (
-				LOWER(title) LIKE '%' || $1 || '%'
-				OR LOWER(description) LIKE '%' || $1 || '%'
-				OR cpe_criteria_json::text ILIKE '%' || $1 || '%'
-			)
-			LIMIT 10
-		`, swLower)
-		if err != nil {
+		swLower := strings.ToLower(strings.TrimSpace(sw.Name))
+		if len(swLower) < 3 {
 			continue
 		}
 
-		for cveRows.Next() {
-			var (
-				cveID     string
-				title     string
-				cvss      float64
-				severity  string
-				cisaKev   bool
-				epssScore float64
-			)
-			if err := cveRows.Scan(&cveID, &title, &cvss, &severity, &cisaKev, &epssScore); err == nil {
-				priority := "MEDIUM"
-				if severity == "CRITICAL" || cisaKev || cvss >= 9.0 {
-					priority = "CRITICAL"
-				} else if severity == "HIGH" || cvss >= 7.0 {
-					priority = "HIGH"
-				}
+		matched := 0
+		for _, cve := range catalog {
+			if !strings.Contains(cve.SearchBlob, swLower) {
+				continue
+			}
+			matched++
+			priority := "MEDIUM"
+			if cve.Severity == "CRITICAL" || cve.CISAKEV || cve.CVSS >= 9.0 {
+				priority = "CRITICAL"
+			} else if cve.Severity == "HIGH" || cve.CVSS >= 7.0 {
+				priority = "HIGH"
+			}
 
-				evidence := map[string]interface{}{
-					"matched_software": sw.Name,
-					"detected_version": sw.Version,
-					"cve_id":           cveID,
-					"cve_title":        title,
-					"correlation_time": now,
-				}
-				evidenceJSON, _ := json.Marshal(evidence)
+			evidence := map[string]interface{}{
+				"matched_software": sw.Name,
+				"detected_version": sw.Version,
+				"cve_id":           cve.CVEID,
+				"cve_title":        cve.Title,
+				"correlation_time": now,
+			}
+			evidenceJSON, _ := json.Marshal(evidence)
 
-				_, err := db.pool.Exec(ctx, `
-					INSERT INTO endpoint_vulnerability_findings (
-						tenant_slug, agent_id, cve_id, software_id, status,
-						detected_version, cvss_score, severity, priority,
-						cisa_kev, epss_probability, detection_source, evidence_json,
-						first_seen, last_seen
-					) VALUES (
-						$1, $2, $3, $4, 'open',
-						$5, $6, $7, $8,
-						$9, $10, 'Automated Correlation Engine', $11,
-						$12, $12
-					)
-					ON CONFLICT (agent_id, cve_id, software_id) DO UPDATE SET
-						detected_version = EXCLUDED.detected_version,
-						cvss_score = EXCLUDED.cvss_score,
-						severity = EXCLUDED.severity,
-						priority = EXCLUDED.priority,
-						cisa_kev = EXCLUDED.cisa_kev,
-						last_seen = EXCLUDED.last_seen
-				`, tenantSlug, agentID, cveID, sw.ID,
-					sw.Version, cvss, severity, priority,
-					cisaKev, epssScore, evidenceJSON, now)
-				if err == nil {
-					detectedCount++
-				}
+			_, err := db.pool.Exec(ctx, `
+				INSERT INTO endpoint_vulnerability_findings (
+					tenant_slug, agent_id, cve_id, software_id, status,
+					detected_version, cvss_score, severity, priority,
+					cisa_kev, epss_probability, detection_source, evidence_json,
+					first_seen, last_seen
+				) VALUES (
+					$1, $2, $3, $4, 'open',
+					$5, $6, $7, $8,
+					$9, $10, 'Automated Correlation Engine', $11,
+					$12, $12
+				)
+				ON CONFLICT (agent_id, cve_id, software_id) DO UPDATE SET
+					detected_version = EXCLUDED.detected_version,
+					cvss_score = EXCLUDED.cvss_score,
+					severity = EXCLUDED.severity,
+					priority = EXCLUDED.priority,
+					cisa_kev = EXCLUDED.cisa_kev,
+					last_seen = EXCLUDED.last_seen
+			`, tenantSlug, agentID, cve.CVEID, sw.ID,
+				sw.Version, cve.CVSS, cve.Severity, priority,
+				cve.CISAKEV, cve.EPSS, evidenceJSON, now)
+			if err == nil {
+				detectedCount++
+			}
+			if matched >= 10 {
+				break
 			}
 		}
-		cveRows.Close()
 	}
 
 	// Update vulnerability counts on agent record

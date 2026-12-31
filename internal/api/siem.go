@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/syslog-platform/logger/internal/cache"
 	"github.com/syslog-platform/logger/internal/models"
 	"github.com/syslog-platform/logger/internal/notification/smtp"
 	siemcatalog "github.com/syslog-platform/logger/internal/siem/catalog"
@@ -40,24 +41,57 @@ func (h *Handler) handleSIEMRuleSubroutes(w http.ResponseWriter, r *http.Request
 	http.Error(w, "Not found", http.StatusNotFound)
 }
 
-// handleSIEMOverview returns SOC dashboard metrics
+// handleSIEMOverview returns SOC dashboard metrics (15s per-tenant cache + serialized refresh to prevent PostgreSQL stampedes)
 func (h *Handler) handleSIEMOverview(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 
-	ctx, cancel := contextWithTimeout(r, 5*time.Second)
+	scope := h.tenantScope(r)
+	cacheKey := cache.MakeKey("siem_overview", scope)
+	if h.resultCache != nil {
+		if b, ok := h.resultCache.Get(cacheKey); ok {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(b)
+			return
+		}
+	}
+
+	h.siemOverviewMu.Lock()
+	defer h.siemOverviewMu.Unlock()
+
+	// Double-check cache after acquiring mutex (single-flight deduplication)
+	if h.resultCache != nil {
+		if b, ok := h.resultCache.Get(cacheKey); ok {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(b)
+			return
+		}
+	}
+
+	ctx, cancel := contextWithTimeout(r, 8*time.Second)
 	defer cancel()
 
-	scope := h.tenantScope(r)
 	stats, err := h.pgDB.GetSIEMOverviewStats(ctx, scope)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 
-	writeJSON(w, http.StatusOK, stats)
+	encoded, err := json.Marshal(stats)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	if h.resultCache != nil {
+		h.resultCache.Set(cacheKey, encoded, 15*time.Second)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(encoded)
 }
 
 // handleSIEMAlerts lists alerts with filtering and pagination

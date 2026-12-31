@@ -24,10 +24,12 @@ type ArchiveCoverage5651 struct {
 
 // PGPruneResult summarizes rows pruned from bounded operational tables.
 type PGPruneResult struct {
-	TasksDeleted    int64 `json:"tasks_deleted"`
-	SessionsDeleted int64 `json:"sessions_deleted"`
-	FIMEventsPruned int64 `json:"fim_events_pruned"`
-	USBEventsPruned int64 `json:"usb_events_pruned"`
+	TasksDeleted      int64 `json:"tasks_deleted"`
+	SessionsDeleted   int64 `json:"sessions_deleted"`
+	FIMEventsPruned   int64 `json:"fim_events_pruned"`
+	USBEventsPruned   int64 `json:"usb_events_pruned"`
+	NetConnsPruned    int64 `json:"net_conns_pruned"`
+	DNSQueriesPruned  int64 `json:"dns_queries_pruned"`
 }
 
 // GetArchiveCoverage5651 counts distinct days and total bytes of sealed 5651 archives.
@@ -45,7 +47,7 @@ func (db *DB) GetArchiveCoverage5651(ctx context.Context, tenantSlug string) Arc
 			MIN(start_timestamp),
 			MAX(end_timestamp)
 		FROM log_archives
-		WHERE ($1 = '' OR $1 = 'all' OR COALESCE(tenant_slug, 'default') = $1)
+		WHERE ($1 = '' OR $1 = 'all' OR tenant_slug = $1)
 	`, tenantSlug).Scan(&cov.SealedCount, &cov.SealedDays, &cov.SealedTotalBytes, &earliest, &latest)
 	cov.EarliestArchiveAt = earliest
 	cov.LatestArchiveAt = latest
@@ -148,6 +150,20 @@ func (db *DB) PruneOperationalTables(ctx context.Context, taskDays, sessionDays,
 		WHERE event_time < NOW() - INTERVAL '%d days'
 	`, eventDays)); err == nil {
 		res.USBEventsPruned = tag.RowsAffected()
+	}
+
+	// Keep high-volume endpoint telemetry tables (network flows & DNS queries) bounded to 14 days
+	if tag, err := db.pool.Exec(ctx, `
+		DELETE FROM endpoint_network_connections
+		WHERE timestamp < NOW() - INTERVAL '14 days'
+	`); err == nil {
+		res.NetConnsPruned = tag.RowsAffected()
+	}
+	if tag, err := db.pool.Exec(ctx, `
+		DELETE FROM endpoint_dns_queries
+		WHERE timestamp < NOW() - INTERVAL '14 days'
+	`); err == nil {
+		res.DNSQueriesPruned = tag.RowsAffected()
 	}
 
 	return res, nil

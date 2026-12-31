@@ -1301,7 +1301,11 @@ func (db *DB) EnsureSIEMSchema(ctx context.Context) error {
 	CREATE INDEX IF NOT EXISTS idx_siem_alerts_technique ON siem_alerts(mitre_technique);
 	CREATE INDEX IF NOT EXISTS idx_siem_alerts_rule_status ON siem_alerts(rule_id, status);
 	ALTER TABLE siem_alerts ADD COLUMN IF NOT EXISTS tenant_slug VARCHAR(64) NOT NULL DEFAULT 'default';
+	UPDATE siem_alerts SET tenant_slug = 'default' WHERE tenant_slug = '';
 	CREATE INDEX IF NOT EXISTS idx_siem_alerts_tenant ON siem_alerts(tenant_slug);
+	CREATE INDEX IF NOT EXISTS idx_siem_alerts_active_lookup ON siem_alerts(tenant_slug, rule_id, last_seen DESC) WHERE status IN ('NEW', 'IN_PROGRESS');
+	CREATE INDEX IF NOT EXISTS idx_siem_alerts_tenant_created ON siem_alerts(tenant_slug, created_at DESC);
+	CREATE INDEX IF NOT EXISTS idx_siem_alerts_tenant_status_sev ON siem_alerts(tenant_slug, status, severity);
 
 	-- Enlarge string fields to prevent value too long (SQLSTATE 22001) from verbose network/device logs
 	ALTER TABLE siem_alerts ALTER COLUMN rule_name TYPE VARCHAR(255);
@@ -1403,7 +1407,7 @@ func (db *DB) ListMitreAlertStats(ctx context.Context, tenant string) ([]MitreTe
 		rows, err = db.pool.Query(ctx, `
 			SELECT mitre_technique, COUNT(*), MAX(last_seen)
 			FROM siem_alerts
-			WHERE mitre_technique <> '' AND COALESCE(tenant_slug, 'default') = $1
+			WHERE mitre_technique <> '' AND tenant_slug = $1
 			GROUP BY mitre_technique`, tenant)
 	} else {
 		rows, err = db.pool.Query(ctx, `
@@ -1638,7 +1642,7 @@ func (db *DB) GetActiveSIEMAlertByRuleAndGroup(ctx context.Context, ruleID, grou
 	var args []interface{}
 	args = append(args, ruleID, groupKey)
 	if tenant != "" && tenant != "all" {
-		query += " AND COALESCE(tenant_slug, 'default') = $3"
+		query += " AND tenant_slug = $3"
 		args = append(args, tenant)
 	}
 	query += " ORDER BY last_seen DESC LIMIT 1"
@@ -1678,7 +1682,7 @@ func (db *DB) ListSIEMAlerts(ctx context.Context, tenant, status, severity, sear
 	argIdx := 1
 
 	if tenant != "" && tenant != "all" {
-		whereClauses = append(whereClauses, fmt.Sprintf("COALESCE(tenant_slug, 'default') = $%d", argIdx))
+		whereClauses = append(whereClauses, fmt.Sprintf("tenant_slug = $%d", argIdx))
 		args = append(args, tenant)
 		argIdx++
 	}
@@ -1840,7 +1844,7 @@ func (db *DB) GetSIEMOverviewStats(ctx context.Context, tenant string) (*models.
 		FROM siem_alerts`
 
 	if filterByTenant {
-		countsQuery += ` WHERE COALESCE(tenant_slug, 'default') = $1`
+		countsQuery += ` WHERE tenant_slug = $1`
 		_ = db.pool.QueryRow(ctx, countsQuery, tenant).Scan(
 			&stats.TotalAlerts, &stats.CriticalAlerts, &stats.HighAlerts,
 			&stats.MediumAlerts, &stats.LowAlerts, &stats.ActiveIncidents,
@@ -1854,13 +1858,14 @@ func (db *DB) GetSIEMOverviewStats(ctx context.Context, tenant string) (*models.
 		)
 	}
 
-	// 2. Top Attackers (Source IP)
+	// 2. Top Attackers (Source IP, last 30 days using idx_siem_alerts_tenant_created)
 	attackersQuery := `
 		SELECT source_ip, COUNT(*) AS cnt
 		FROM siem_alerts
-		WHERE source_ip <> '' AND source_ip IS NOT NULL`
+		WHERE created_at >= NOW() - INTERVAL '30 days'
+		  AND source_ip <> '' AND source_ip IS NOT NULL`
 	if filterByTenant {
-		attackersQuery += ` AND COALESCE(tenant_slug, 'default') = $1`
+		attackersQuery += ` AND tenant_slug = $1`
 	}
 	attackersQuery += `
 		GROUP BY source_ip
@@ -1884,13 +1889,14 @@ func (db *DB) GetSIEMOverviewStats(ctx context.Context, tenant string) (*models.
 		aRows.Close()
 	}
 
-	// 3. Top Targeted Users
+	// 3. Top Targeted Users (last 30 days)
 	usersQuery := `
 		SELECT username, COUNT(*) AS cnt
 		FROM siem_alerts
-		WHERE username <> '' AND username IS NOT NULL`
+		WHERE created_at >= NOW() - INTERVAL '30 days'
+		  AND username <> '' AND username IS NOT NULL`
 	if filterByTenant {
-		usersQuery += ` AND COALESCE(tenant_slug, 'default') = $1`
+		usersQuery += ` AND tenant_slug = $1`
 	}
 	usersQuery += `
 		GROUP BY username
@@ -1914,13 +1920,14 @@ func (db *DB) GetSIEMOverviewStats(ctx context.Context, tenant string) (*models.
 		uRows.Close()
 	}
 
-	// 4. Top Targeted Devices
+	// 4. Top Targeted Devices (last 30 days)
 	devicesQuery := `
 		SELECT device_name, COUNT(*) AS cnt
 		FROM siem_alerts
-		WHERE device_name <> '' AND device_name IS NOT NULL`
+		WHERE created_at >= NOW() - INTERVAL '30 days'
+		  AND device_name <> '' AND device_name IS NOT NULL`
 	if filterByTenant {
-		devicesQuery += ` AND COALESCE(tenant_slug, 'default') = $1`
+		devicesQuery += ` AND tenant_slug = $1`
 	}
 	devicesQuery += `
 		GROUP BY device_name
@@ -1944,13 +1951,14 @@ func (db *DB) GetSIEMOverviewStats(ctx context.Context, tenant string) (*models.
 		dRows.Close()
 	}
 
-	// 5. MITRE Tactic Distribution
+	// 5. MITRE Tactic Distribution (last 30 days)
 	mitreQuery := `
 		SELECT mitre_tactic, COUNT(*) AS cnt
 		FROM siem_alerts
-		WHERE mitre_tactic <> '' AND mitre_tactic IS NOT NULL`
+		WHERE created_at >= NOW() - INTERVAL '30 days'
+		  AND mitre_tactic <> '' AND mitre_tactic IS NOT NULL`
 	if filterByTenant {
-		mitreQuery += ` AND COALESCE(tenant_slug, 'default') = $1`
+		mitreQuery += ` AND tenant_slug = $1`
 	}
 	mitreQuery += `
 		GROUP BY mitre_tactic

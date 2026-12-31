@@ -21,9 +21,28 @@ type Engine struct {
 	pgDB       *postgres.DB
 	httpClient *http.Client
 	cooldowns  sync.Map // key: playbook_id:target_host -> time.Time (pruned periodically)
+
+	pbCacheMu    sync.RWMutex
+	pbCache      map[string]cachedPlaybooks
+	agentCacheMu sync.RWMutex
+	agentCache   map[string]cachedAgentLookup
 }
 
-const maxCooldownRetention = 24 * time.Hour
+type cachedPlaybooks struct {
+	items     []*models.SOARPlaybook
+	expiresAt time.Time
+}
+
+type cachedAgentLookup struct {
+	agent     *models.EndpointAgent
+	expiresAt time.Time
+}
+
+const (
+	maxCooldownRetention = 24 * time.Hour
+	playbookCacheTTL     = 15 * time.Second
+	agentLookupCacheTTL  = 30 * time.Second
+)
 
 // NewEngine initializes the SOAR playbook execution engine
 func NewEngine(pgDB *postgres.DB) *Engine {
@@ -32,7 +51,55 @@ func NewEngine(pgDB *postgres.DB) *Engine {
 		httpClient: &http.Client{
 			Timeout: 10 * time.Second,
 		},
+		pbCache:    make(map[string]cachedPlaybooks),
+		agentCache: make(map[string]cachedAgentLookup),
 	}
+}
+
+// InvalidatePlaybookCache clears the in-memory playbook cache after admin CRUD changes.
+func (e *Engine) InvalidatePlaybookCache() {
+	e.pbCacheMu.Lock()
+	e.pbCache = make(map[string]cachedPlaybooks)
+	e.pbCacheMu.Unlock()
+}
+
+func (e *Engine) getPlaybooksCached(ctx context.Context, tenant string) ([]*models.SOARPlaybook, error) {
+	now := time.Now()
+	e.pbCacheMu.RLock()
+	if entry, ok := e.pbCache[tenant]; ok && now.Before(entry.expiresAt) {
+		e.pbCacheMu.RUnlock()
+		return entry.items, nil
+	}
+	e.pbCacheMu.RUnlock()
+
+	items, err := e.pgDB.ListPlaybooks(ctx, tenant)
+	if err != nil {
+		return nil, err
+	}
+	e.pbCacheMu.Lock()
+	e.pbCache[tenant] = cachedPlaybooks{items: items, expiresAt: now.Add(playbookCacheTTL)}
+	e.pbCacheMu.Unlock()
+	return items, nil
+}
+
+func (e *Engine) findAgentCached(ctx context.Context, tenant, devName, srcIP, dstIP string) *models.EndpointAgent {
+	key := tenant + "|" + devName + "|" + srcIP + "|" + dstIP
+	now := time.Now()
+	e.agentCacheMu.RLock()
+	if entry, ok := e.agentCache[key]; ok && now.Before(entry.expiresAt) {
+		e.agentCacheMu.RUnlock()
+		return entry.agent
+	}
+	e.agentCacheMu.RUnlock()
+
+	agent, _ := e.pgDB.FindAgentForAlert(ctx, tenant, devName, srcIP, dstIP)
+	e.agentCacheMu.Lock()
+	if len(e.agentCache) > 4096 {
+		e.agentCache = make(map[string]cachedAgentLookup)
+	}
+	e.agentCache[key] = cachedAgentLookup{agent: agent, expiresAt: now.Add(agentLookupCacheTTL)}
+	e.agentCacheMu.Unlock()
+	return agent
 }
 
 // PruneExpiredCooldowns removes stale entries from the in-memory cooldown map to prevent unbounded growth.
@@ -81,11 +148,14 @@ func (e *Engine) EvaluateAlert(alert *models.SIEMAlert) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	playbooks, err := e.pgDB.ListPlaybooks(ctx, alert.Tenant)
+	playbooks, err := e.getPlaybooksCached(ctx, alert.Tenant)
 	if err != nil {
 		log.Printf("[SOAR] Error loading playbooks for alert %s (tenant %s): %v", alert.ID, alert.Tenant, err)
 		return
 	}
+
+	var cachedAgent *models.EndpointAgent
+	agentResolved := false
 
 	for _, pb := range playbooks {
 		if !pb.IsEnabled {
@@ -96,8 +166,12 @@ func (e *Engine) EvaluateAlert(alert *models.SIEMAlert) {
 			continue
 		}
 
-		// Find target endpoint agent matching this alert
-		agent, _ := e.pgDB.FindAgentForAlert(ctx, alert.Tenant, alert.DeviceName, alert.SourceIP, alert.DestinationIP)
+		// Find target endpoint agent matching this alert (cached 30s to avoid per-alert DB scans)
+		if !agentResolved {
+			cachedAgent = e.findAgentCached(ctx, alert.Tenant, alert.DeviceName, alert.SourceIP, alert.DestinationIP)
+			agentResolved = true
+		}
+		agent := cachedAgent
 		targetHost := alert.DeviceName
 		if targetHost == "" && agent != nil {
 			targetHost = agent.Hostname

@@ -5985,6 +5985,9 @@ function connectSIEMLiveStream() {
     }
 }
 
+let _siemOverviewRefreshTimer = null;
+let _siemAlertsRefreshTimer = null;
+
 function handleLiveIncomingAlert(alert) {
     // Blocked toast alert bubble pop-up inside app window per user requirement.
     // Instead, register alert in the header Security Alerts notification center:
@@ -5992,13 +5995,27 @@ function handleLiveIncomingAlert(alert) {
         addAlertToNotificationCenter(alert);
     }
 
-    // Refresh overview & counters
-    loadSIEMOverview();
-
-    // If currently on SIEM tab, refresh alerts table
+    // Only refresh SIEM overview & alert tables when user is actively viewing the SIEM tab
+    // and throttle refreshes so high-volume alert bursts never stampede PostgreSQL.
+    if (document.hidden) return;
     const activeTab = document.querySelector('.nav-item.active')?.getAttribute('data-tab');
-    if (activeTab === 'siem') {
-        loadSIEMAlerts();
+    if (activeTab !== 'siem') return;
+
+    if (!_siemOverviewRefreshTimer) {
+        _siemOverviewRefreshTimer = setTimeout(() => {
+            _siemOverviewRefreshTimer = null;
+            if (!document.hidden && document.querySelector('.nav-item.active')?.getAttribute('data-tab') === 'siem') {
+                loadSIEMOverview();
+            }
+        }, 10000);
+    }
+    if (!_siemAlertsRefreshTimer) {
+        _siemAlertsRefreshTimer = setTimeout(() => {
+            _siemAlertsRefreshTimer = null;
+            if (!document.hidden && document.querySelector('.nav-item.active')?.getAttribute('data-tab') === 'siem') {
+                loadSIEMAlerts();
+            }
+        }, 5000);
     }
 }
 

@@ -101,6 +101,7 @@ type Handler struct {
 	lastStatsTime   time.Time
 	cachedLogsToday uint64
 	cachedStorage   *clickhouse.StorageStats
+	siemOverviewMu  sync.Mutex
 
 	agentTokenVerifier func(ctx context.Context, tokenHash string) (*authenticatedAgent, error)
 }
