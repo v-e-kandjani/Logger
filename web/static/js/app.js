@@ -4008,8 +4008,14 @@ function initUpdatesManagement() {
 
             try {
                 const res = await fetch('/api/v1/system/update/check', { method: 'POST' });
-                const data = await res.json();
-                if (!res.ok) throw new Error(data.error || 'Failed checking GitHub API');
+                const rawText = await res.text();
+                let data = {};
+                try {
+                    data = rawText ? JSON.parse(rawText) : {};
+                } catch (_) {
+                    throw new Error(`Server returned HTTP ${res.status} (non-JSON response)`);
+                }
+                if (!res.ok) throw new Error(data.error || `Failed checking GitHub API (HTTP ${res.status})`);
 
                 lastUpdateData = data;
                 if (lastCheckedLabel) {
@@ -4381,7 +4387,14 @@ function initUpdatesManagement() {
                 });
 
                 if (!res.ok) {
-                    throw new Error(`HTTP server error: ${res.status}`);
+                    let errDetail = `HTTP ${res.status}`;
+                    try {
+                        const txt = await res.text();
+                        const parsed = txt ? JSON.parse(txt) : null;
+                        if (parsed && parsed.error) errDetail = parsed.error;
+                        else if (txt) errDetail = `${errDetail}: ${txt.slice(0, 200)}`;
+                    } catch (_) {}
+                    throw new Error(errDetail);
                 }
 
                 if (!res.body || !res.body.getReader) {

@@ -8,16 +8,16 @@ import (
 )
 
 const (
-	DefaultVersion     = "v1.15.5"
+	DefaultVersion     = "v1.15.6"
 	DefaultBuildDate   = "2026-12-31"
-	DefaultCommitSHA   = "1a176f5"
+	DefaultCommitSHA   = "63f67c1"
 	LatestAgentVersion = "v0.1.16"
 )
 
 var (
-	Version   = "v1.15.5"
+	Version   = "v1.15.6"
 	BuildDate = "2026-12-31"
-	CommitSHA = "1a176f5"
+	CommitSHA = "63f67c1"
 	Platform  = "Valtrivo LogSeal"
 	Company   = "Valtrivo"
 	Tagline   = "Her kayıt, zamanıyla kanıt."
@@ -72,6 +72,7 @@ func ReloadRuntimeVersion() {
 	}
 	for _, p := range paths {
 		if data, err := os.ReadFile(p); err == nil {
+			var fileVer, fileCommit, fileBuildDate string
 			lines := strings.Split(string(data), "\n")
 			for _, line := range lines {
 				parts := strings.SplitN(strings.TrimSpace(line), "=", 2)
@@ -80,18 +81,27 @@ func ReloadRuntimeVersion() {
 					v := strings.TrimSpace(parts[1])
 					switch k {
 					case "COMMIT_SHA":
-						if v != "" && v != "unknown" {
-							CommitSHA = v
-						}
+						fileCommit = v
 					case "VERSION":
-						if v != "" && v != "unknown" && IsAgentVersionNewer(v, Version) {
-							Version = v
-						}
+						fileVer = v
 					case "BUILD_DATE":
-						if v != "" && v != "unknown" {
-							BuildDate = v
-						}
+						fileBuildDate = v
 					}
+				}
+			}
+			// Only apply .version_info overrides if the recorded version is equal to or newer
+			// than the compiled binary version, preventing stale mounted config/.version_info
+			// files from overwriting CommitSHA/BuildDate after a fresh Docker rebuild.
+			versionMatchesOrNewer := fileVer != "" && fileVer != "unknown" && (fileVer == Version || IsAgentVersionNewer(fileVer, Version))
+			if versionMatchesOrNewer {
+				if IsAgentVersionNewer(fileVer, Version) {
+					Version = fileVer
+				}
+				if fileCommit != "" && fileCommit != "unknown" {
+					CommitSHA = fileCommit
+				}
+				if fileBuildDate != "" && fileBuildDate != "unknown" {
+					BuildDate = fileBuildDate
 				}
 			}
 			break

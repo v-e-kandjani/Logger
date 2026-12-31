@@ -253,6 +253,11 @@ Valtrivo LogSeal platformunu en son sürüme güncellemek için iki yöntem mevc
 - 🌐 [**Ağ Mimarisi ve Port Gereksinimleri**](docs/PORT_SPECIFICATIONS.tr.md) — Tam port matrisi, veritabanı loopback izolasyonu (PostgreSQL 5432 & ClickHouse 8123/9000), edge proxy daemon WAN çıkışı ve firewall kurulumu.
 - 🚀 [**Yükseltme ve Sıfır Veri Kaybı Bakım Kılavuzu**](UPGRADE.md) — Tek tıkla web güncellemeleri, otomatik yükseltme öncesi veritabanı anlık görüntüleri ve geri alma yönergeleri.
 
+- **v1.15.6** (Web Arayüzü Sistem Güncelleme Modalı Onarımı ve Sürüm Bilgisi Düzeltmesi):
+  - `v1.15.1` (`f238b3b`) sırasında `web/templates/index.html` içinden yanlışlıkla kesilen `#upgrade-modal` (canlı yükseltme ilerleme çubuğu, SSE terminal konsolu ve otomatik yeniden yükleme sayacı), `#export-live-panel` / `#btn-execute-export` ve `#siem-investigate-modal` üst bölümü eksiksiz geri yüklendi.
+  - `ReloadRuntimeVersion()` (`internal/version/version.go`) güncellenerek eski bir `config/.version_info` dosyasının yeni Docker derlemesindeki `CommitSHA` ve `BuildDate` değerlerini ezmesi engellendi.
+  - Web arayüzü yükseltme zaman aşımı 5 dakikaya çıkarıldı, KamuSM JAR kontrolü 5 saniyelik alt bağlama alındı, tüm yeni JS/CSS modülleri canlı senkronizasyon listesine eklendi ve `app.js` hata ayrıştırması güçlendirildi.
+
 - **v1.15.5** (Docker Derlemelerinde Kurumsal / Güvenlik Duvarı Özel CA Sertifika Desteği):
   - `config/certs/` klasörüne yerleştirilen PEM formatındaki kurumsal/güvenlik duvarı kök CA sertifikalarının (`*.crt`, `*.cer`, `*.pem` — örn. FortiGate Deep SSL Inspection CA) `apk add` öncesinde ve `update-ca-certificates` ile konteyner güven deposuna otomatik olarak eklenmesi sağlandı. Yerel sertifika dosyaları `.gitignore` ile sürüm kontrolü dışında tutulur.
 

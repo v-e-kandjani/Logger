@@ -264,6 +264,11 @@ curl -O -J "http://localhost:8080/api/v1/archives/download?id=<ARCHIVE_ID>&type=
 - 🌐 [**Network Architecture & Port Specifications**](docs/PORT_SPECIFICATIONS.md) — Complete port matrix, database loopback isolation (PostgreSQL 5432 & ClickHouse 8123/9000), edge proxy daemon WAN egress, and firewall setup.
 - 🚀 [**Upgrade & Zero-Data-Loss Maintenance Guide**](UPGRADE.md) — 1-click web upgrades, automated pre-upgrade database snapshots, and rollback instructions.
 
+- **v1.15.6** (Restore Web UI System Upgrade Modal & Fix Stale Version Info Override):
+  - Restored `#upgrade-modal` (live upgrade progress bar, SSE terminal console, and auto-reload countdown), `#export-live-panel` / `#btn-execute-export`, and `#siem-investigate-modal` header in `web/templates/index.html` which had been accidentally clipped in `v1.15.1` (`f238b3b`).
+  - Hardened `ReloadRuntimeVersion()` (`internal/version/version.go`) so an older `config/.version_info` file can no longer overwrite `CommitSHA` or `BuildDate` after a fresh Docker rebuild.
+  - Increased Web UI upgrade apply timeout to 5 minutes, isolated KamuSM JAR version checks in a 5s sub-context so they cannot starve GitHub update checks, added all modular frontend JS/CSS files to the hot-sync manifest, and added safe non-JSON error handling in `app.js`.
+
 - **v1.15.5** (Corporate / Firewall Custom CA Certificate Support in Docker Builds):
   - Added automatic import of PEM-encoded corporate/firewall Root CA certificates (`config/certs/*.crt`, `*.cer`, `*.pem` — e.g., FortiGate Deep SSL Inspection CA) into `/etc/ssl/certs/ca-certificates.crt` before `apk add` and into the container trust store via `update-ca-certificates`. Local cert files are gitignored via `.gitignore`.
 

@@ -185,8 +185,10 @@ func (h *Handler) handleSystemUpdateCheck(w http.ResponseWriter, r *http.Request
 		}
 	}
 
-	// 2. Check and optionally download new TÜBİTAK KamuSM TSS Client jar
-	kamuSMInfo := h.checkAndDownloadKamuSMClient(ctx)
+	// 2. Check and optionally download new TÜBİTAK KamuSM TSS Client jar (bounded timeout so it cannot starve GitHub compare)
+	kamuCtx, kamuCancel := context.WithTimeout(ctx, 5*time.Second)
+	kamuSMInfo := h.checkAndDownloadKamuSMClient(kamuCtx)
+	kamuCancel()
 
 	// 3. Check if already up to date
 	if currentShort == latestShort || strings.HasPrefix(strings.ToLower(latestCommit.SHA), currentShort) {
@@ -324,7 +326,7 @@ func (h *Handler) handleSystemUpdateApply(w http.ResponseWriter, r *http.Request
 
 	sendProgress(5, "INIT", "Initializing platform upgrade engine...", false, true, nil)
 
-	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 	defer cancel()
 
 	// 1. Fetch latest commit info from GitHub
@@ -399,8 +401,17 @@ func (h *Handler) handleSystemUpdateApply(w http.ResponseWriter, r *http.Request
 	hotPathsMap := map[string]bool{
 		"web/static/js/app.js":                        true,
 		"web/static/js/translations.js":               true,
-		"web/static/js/i18n.js":                       true,
+		"web/static/js/fim-dlp-policy.js":             true,
+		"web/static/js/license.js":                    true,
+		"web/static/js/pam-vault.js":                  true,
+		"web/static/js/remote-rdp.js":                 true,
+		"web/static/js/remote-terminal.js":            true,
+		"web/static/css/tokens.css":                   true,
+		"web/static/css/theme.css":                    true,
 		"web/static/css/dashboard.css":                true,
+		"web/static/css/components.css":               true,
+		"web/static/css/endpoint.css":                 true,
+		"web/static/css/reports.css":                  true,
 		"web/templates/index.html":                    true,
 		"web/templates/login.html":                    true,
 		"internal/version/version.go":                 true,
