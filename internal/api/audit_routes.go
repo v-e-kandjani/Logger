@@ -13,6 +13,9 @@ import (
 
 // recordAudit logs an administrative event into PostgreSQL audit_logs table
 func (h *Handler) recordAudit(r *http.Request, action, resource, result string, details map[string]interface{}) {
+	if h.pgDB == nil {
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 

@@ -388,6 +388,83 @@ func (h *Handler) requireAdmin(w http.ResponseWriter, r *http.Request) (*Session
 	return session, true
 }
 
+func sessionHasRole(session *Session, allowedRoles []string) bool {
+	if session == nil {
+		return false
+	}
+	if session.Role == "Super Administrator" {
+		return true
+	}
+	for _, role := range allowedRoles {
+		if role == "TenantAdmin" && session.IsTenantAdmin {
+			return true
+		}
+		if strings.EqualFold(session.Role, role) {
+			return true
+		}
+	}
+	return false
+}
+
+// requireRoles wraps a handler and restricts access to authenticated users holding one of allowedRoles.
+// Super Administrator is always permitted.
+func (h *Handler) requireRoles(next http.HandlerFunc, allowedRoles ...string) http.HandlerFunc {
+	return h.requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		session, ok := h.getSession(r)
+		if !ok || !sessionHasRole(session, allowedRoles) {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "access denied: insufficient role privileges"})
+			return
+		}
+		next(w, r)
+	})
+}
+
+// requireWriteRoles allows GET/HEAD for any authenticated session while requiring one of allowedRoles
+// for state-mutating HTTP methods (POST, PUT, PATCH, DELETE).
+func (h *Handler) requireWriteRoles(next http.HandlerFunc, allowedRoles ...string) http.HandlerFunc {
+	return h.requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet || r.Method == http.MethodHead {
+			next(w, r)
+			return
+		}
+		session, ok := h.getSession(r)
+		if !ok || !sessionHasRole(session, allowedRoles) {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "access denied: insufficient role privileges"})
+			return
+		}
+		next(w, r)
+	})
+}
+
+// requireRootSuperAdmin restricts global, cross-tenant operations to root-organization Super Administrators.
+func (h *Handler) requireRootSuperAdmin(next http.HandlerFunc) http.HandlerFunc {
+	return h.requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		session, ok := h.getSession(r)
+		if !ok || session.Role != "Super Administrator" || !session.IsRootOperator() {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "access denied: root super administrator privileges required"})
+			return
+		}
+		next(w, r)
+	})
+}
+
+// requireWriteRootSuperAdmin allows GET/HEAD for authenticated users while restricting mutations
+// to root-organization Super Administrators.
+func (h *Handler) requireWriteRootSuperAdmin(next http.HandlerFunc) http.HandlerFunc {
+	return h.requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet || r.Method == http.MethodHead {
+			next(w, r)
+			return
+		}
+		session, ok := h.getSession(r)
+		if !ok || session.Role != "Super Administrator" || !session.IsRootOperator() {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "access denied: root super administrator privileges required"})
+			return
+		}
+		next(w, r)
+	})
+}
+
 func (h *Handler) handleMeAPI(w http.ResponseWriter, r *http.Request) {
 	session, ok := h.getSession(r)
 	if !ok {

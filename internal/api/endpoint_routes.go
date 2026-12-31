@@ -19,6 +19,108 @@ import (
 
 // --- Agent Gateway Handlers ---
 
+type authenticatedAgentKey struct{}
+
+type authenticatedAgent struct {
+	ID         uuid.UUID
+	AgentUUID  string
+	TenantSlug string
+	Hostname   string
+	IPAddress  string
+	OSType     string
+}
+
+func extractAgentBearerToken(r *http.Request) string {
+	if auth := strings.TrimSpace(r.Header.Get("Authorization")); auth != "" {
+		if len(auth) > 7 && strings.EqualFold(auth[:7], "bearer ") {
+			return strings.TrimSpace(auth[7:])
+		}
+	}
+	if tok := strings.TrimSpace(r.Header.Get("X-Agent-Token")); tok != "" {
+		return tok
+	}
+	return ""
+}
+
+func authenticatedAgentFromContext(ctx context.Context) (*authenticatedAgent, bool) {
+	ag, ok := ctx.Value(authenticatedAgentKey{}).(*authenticatedAgent)
+	return ag, ok && ag != nil
+}
+
+// requireAgentAuth validates the agent's enrolled Bearer token (lp_agt_...) against
+// endpoint_agents.auth_token_hash before allowing post-enrollment telemetry or task polling.
+func (h *Handler) requireAgentAuth(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		rawToken := extractAgentBearerToken(r)
+		if rawToken == "" {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "agent authentication token required"})
+			return
+		}
+
+		tokenHash := postgres.HashToken(rawToken)
+		var authAgent *authenticatedAgent
+		var err error
+
+		if h.agentTokenVerifier != nil {
+			authAgent, err = h.agentTokenVerifier(r.Context(), tokenHash)
+		} else if h.pgDB != nil {
+			id, agentUUID, tenantSlug, hostname, ipAddr, osType, dbErr := h.pgDB.AuthenticateAgentByTokenHash(r.Context(), tokenHash)
+			if dbErr != nil {
+				err = dbErr
+			} else {
+				authAgent = &authenticatedAgent{
+					ID:         id,
+					AgentUUID:  agentUUID,
+					TenantSlug: tenantSlug,
+					Hostname:   hostname,
+					IPAddress:  ipAddr,
+					OSType:     osType,
+				}
+			}
+		} else {
+			err = fmt.Errorf("agent authentication backend unavailable")
+		}
+
+		if err != nil || authAgent == nil {
+			h.recordAudit(r, "AGENT_AUTH_FAILED", "endpoint/agent", "FAILED", map[string]interface{}{
+				"path":      r.URL.Path,
+				"client_ip": getClientIP(r),
+			})
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid or revoked agent authentication token"})
+			return
+		}
+
+		// Prevent cross-agent spoofing via header or query string
+		if hdrUUID := strings.TrimSpace(r.Header.Get("X-Agent-UUID")); hdrUUID != "" && hdrUUID != authAgent.AgentUUID {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "agent_uuid does not match authenticated agent token"})
+			return
+		}
+		if qUUID := strings.TrimSpace(r.URL.Query().Get("agent_uuid")); qUUID != "" && qUUID != authAgent.AgentUUID {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "agent_uuid does not match authenticated agent token"})
+			return
+		}
+
+		ctx := context.WithValue(r.Context(), authenticatedAgentKey{}, authAgent)
+		next(w, r.WithContext(ctx))
+	}
+}
+
+// enforceAgentUUIDMatch binds a payload's agent_uuid to the authenticated agent token.
+func (h *Handler) enforceAgentUUIDMatch(w http.ResponseWriter, r *http.Request, requestedUUID string) (string, bool) {
+	reqUUID := strings.TrimSpace(requestedUUID)
+	if authAgent, ok := authenticatedAgentFromContext(r.Context()); ok {
+		if reqUUID == "" {
+			return authAgent.AgentUUID, true
+		}
+		if reqUUID != authAgent.AgentUUID {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "agent_uuid does not match authenticated agent token"})
+			return "", false
+		}
+		return reqUUID, true
+	}
+	return reqUUID, true
+}
+
 // handleAgentEnroll processes initial endpoint enrollment via token
 func (h *Handler) handleAgentEnroll(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -127,6 +229,11 @@ func (h *Handler) handleAgentHeartbeat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var ok bool
+	req.AgentUUID, ok = h.enforceAgentUUIDMatch(w, r, req.AgentUUID)
+	if !ok {
+		return
+	}
 	if req.AgentUUID == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "agent_uuid is required"})
 		return
@@ -152,8 +259,11 @@ func (h *Handler) handleAgentConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	agentUUID := strings.TrimSpace(r.URL.Query().Get("agent_uuid"))
-	if agentUUID != "" {
+	agentUUID, ok := h.enforceAgentUUIDMatch(w, r, r.URL.Query().Get("agent_uuid"))
+	if !ok {
+		return
+	}
+	if agentUUID != "" && h.pgDB != nil {
 		if cfg, _, err := h.pgDB.GetAgentPolicyConfig(r.Context(), agentUUID); err == nil && cfg != nil {
 			writeJSON(w, http.StatusOK, cfg)
 			return
@@ -412,6 +522,11 @@ func (h *Handler) handleAgentInventory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var ok bool
+	req.AgentUUID, ok = h.enforceAgentUUIDMatch(w, r, req.AgentUUID)
+	if !ok {
+		return
+	}
 	if req.AgentUUID == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "agent_uuid is required"})
 		return
@@ -637,6 +752,11 @@ func (h *Handler) handleAgentTaskResult(w http.ResponseWriter, r *http.Request) 
 	agentUUID := req.AgentUUID
 	if agentUUID == "" {
 		agentUUID = r.Header.Get("X-Agent-UUID")
+	}
+	var ok bool
+	agentUUID, ok = h.enforceAgentUUIDMatch(w, r, agentUUID)
+	if !ok {
+		return
 	}
 	if agentUUID == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "agent_uuid is required"})

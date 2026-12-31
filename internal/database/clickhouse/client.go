@@ -358,18 +358,24 @@ func (c *Client) CalculateStorageRunway(ctx context.Context, tenant string, stat
 	var latest time.Time
 
 	query1m := fmt.Sprintf("SELECT min(minute), max(minute) FROM %s.events_1m", c.Database())
+	var row driver.Row
 	if tenant != "" && tenant != "all" && tenant != "*" {
-		query1m = fmt.Sprintf("SELECT min(minute), max(minute) FROM %s.events_1m WHERE tenant = '%s'", c.Database(), tenant)
+		query1m = fmt.Sprintf("SELECT min(minute), max(minute) FROM %s.events_1m WHERE tenant = ?", c.Database())
+		row = c.conn.QueryRow(ctx, query1m, tenant)
+	} else {
+		row = c.conn.QueryRow(ctx, query1m)
 	}
-	row := c.conn.QueryRow(ctx, query1m)
 	_ = row.Scan(&earliest, &latest)
 
 	if earliest.IsZero() {
 		queryRaw := fmt.Sprintf("SELECT min(received_at), max(received_at) FROM %s.syslog_events", c.Database())
+		var rowRaw driver.Row
 		if tenant != "" && tenant != "all" && tenant != "*" {
-			queryRaw = fmt.Sprintf("SELECT min(received_at), max(received_at) FROM %s.syslog_events WHERE tenant = '%s'", c.Database(), tenant)
+			queryRaw = fmt.Sprintf("SELECT min(received_at), max(received_at) FROM %s.syslog_events WHERE tenant = ?", c.Database())
+			rowRaw = c.conn.QueryRow(ctx, queryRaw, tenant)
+		} else {
+			rowRaw = c.conn.QueryRow(ctx, queryRaw)
 		}
-		rowRaw := c.conn.QueryRow(ctx, queryRaw)
 		_ = rowRaw.Scan(&earliest, &latest)
 	}
 
@@ -596,13 +602,13 @@ func (c *Client) PruneTenantOlderThanDays(ctx context.Context, tenant string, da
 	if days <= 0 || tenant == "" {
 		return nil
 	}
-	query := fmt.Sprintf("ALTER TABLE %s.syslog_events DELETE WHERE tenant = '%s' AND received_at < now() - INTERVAL %d DAY", c.Database(), tenant, days)
-	if err := c.conn.Exec(ctx, query); err != nil {
+	query := fmt.Sprintf("ALTER TABLE %s.syslog_events DELETE WHERE tenant = ? AND received_at < now() - INTERVAL %d DAY", c.Database(), days)
+	if err := c.conn.Exec(ctx, query, tenant); err != nil {
 		return err
 	}
 	// Also clean materialized summary table
-	query1m := fmt.Sprintf("ALTER TABLE %s.events_1m DELETE WHERE tenant = '%s' AND minute < now() - INTERVAL %d DAY", c.Database(), tenant, days)
-	_ = c.conn.Exec(ctx, query1m)
+	query1m := fmt.Sprintf("ALTER TABLE %s.events_1m DELETE WHERE tenant = ? AND minute < now() - INTERVAL %d DAY", c.Database(), days)
+	_ = c.conn.Exec(ctx, query1m, tenant)
 	return nil
 }
 
@@ -613,13 +619,13 @@ func (c *Client) PruneTenantOldestBatch(ctx context.Context, tenant string, hour
 	}
 	deleteQuery := fmt.Sprintf(`
 		ALTER TABLE %s.syslog_events 
-		DELETE WHERE tenant = '%s' AND received_at <= (
+		DELETE WHERE tenant = ? AND received_at <= (
 			SELECT min(received_at) + INTERVAL %d HOUR 
 			FROM %s.syslog_events 
-			WHERE tenant = '%s'
+			WHERE tenant = ?
 		)
-	`, c.Database(), tenant, hours, c.Database(), tenant)
-	return c.conn.Exec(ctx, deleteQuery)
+	`, c.Database(), hours, c.Database())
+	return c.conn.Exec(ctx, deleteQuery, tenant, tenant)
 }
 
 // PrunePartitionsOlderThan drops whole monthly ClickHouse partitions that are strictly older than the cutoff month

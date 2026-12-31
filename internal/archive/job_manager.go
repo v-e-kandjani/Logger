@@ -202,9 +202,17 @@ func (m *ExportJobManager) StartJob(opts CustomRangeOptions) (*ExportJob, error)
 
 		job.UpdateProgress("INITIALIZING", 5, "Dışa aktarma ve mühürleme motoru hazırlandı.", 0, 0)
 
-		res, err := m.engine.CreateCustomRangeArchiveWithProgress(ctx, opts, func(stage string, pct int, msg string, cur int64, tot int64) {
-			job.UpdateProgress(stage, pct, msg, cur, tot)
-		})
+		var (
+			res *CustomArchiveResult
+			err error
+		)
+		if m.engine == nil {
+			err = fmt.Errorf("archive engine not initialized")
+		} else {
+			res, err = m.engine.CreateCustomRangeArchiveWithProgress(ctx, opts, func(stage string, pct int, msg string, cur int64, tot int64) {
+				job.UpdateProgress(stage, pct, msg, cur, tot)
+			})
+		}
 
 		job.mu.Lock()
 		defer job.mu.Unlock()

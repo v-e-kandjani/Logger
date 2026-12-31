@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -46,16 +47,74 @@ func generateEdgeToken() string {
 	return "lp_edge_" + hex.EncodeToString(b)
 }
 
+var (
+	trustedProxiesOnce sync.Once
+	trustedProxyNets   []*net.IPNet
+)
+
+func loadTrustedProxies() []*net.IPNet {
+	trustedProxiesOnce.Do(func() {
+		raw := strings.TrimSpace(os.Getenv("TRUSTED_PROXIES"))
+		if raw == "" {
+			return
+		}
+		for _, item := range strings.Split(raw, ",") {
+			item = strings.TrimSpace(item)
+			if item == "" {
+				continue
+			}
+			if !strings.Contains(item, "/") {
+				if ip := net.ParseIP(item); ip != nil {
+					bits := 32
+					if ip.To4() == nil {
+						bits = 128
+					}
+					trustedProxyNets = append(trustedProxyNets, &net.IPNet{IP: ip, Mask: net.CIDRMask(bits, bits)})
+				}
+				continue
+			}
+			if _, ipNet, err := net.ParseCIDR(item); err == nil {
+				trustedProxyNets = append(trustedProxyNets, ipNet)
+			}
+		}
+	})
+	return trustedProxyNets
+}
+
+func isTrustedProxyPeer(peerIP string, customNets []*net.IPNet) bool {
+	ip := net.ParseIP(strings.TrimSpace(peerIP))
+	if ip == nil {
+		return false
+	}
+	if ip.IsLoopback() {
+		return true
+	}
+	for _, n := range customNets {
+		if n.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
 func getClientIP(r *http.Request) string {
-	if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
-		parts := strings.Split(fwd, ",")
-		return strings.TrimSpace(parts[0])
+	return getClientIPWithTrustedProxies(r, loadTrustedProxies())
+}
+
+func getClientIPWithTrustedProxies(r *http.Request, trusted []*net.IPNet) string {
+	peerIP := strings.TrimSpace(r.RemoteAddr)
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		peerIP = strings.TrimSpace(host)
 	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err == nil {
-		return host
+	if isTrustedProxyPeer(peerIP, trusted) {
+		if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
+			parts := strings.Split(fwd, ",")
+			if candidate := strings.TrimSpace(parts[0]); net.ParseIP(candidate) != nil {
+				return candidate
+			}
+		}
 	}
-	return r.RemoteAddr
+	return peerIP
 }
 
 // isIPAllowed checks whether clientIP satisfies the allowedCIDRs Zero-Trust whitelist
@@ -847,10 +906,14 @@ func (h *Handler) handleTenants(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := contextWithTimeout(r, 4*time.Second)
 	defer cancel()
 
-	session, _ := h.getSession(r)
-	isRoot := session == nil || session.IsRootOperator()
-	if r.Method != http.MethodGet && !isRoot {
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": "only the root organization can manage tenants"})
+	session, ok := h.getSession(r)
+	if !ok || session == nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+		return
+	}
+	isRoot := session.IsRootOperator()
+	if r.Method != http.MethodGet && (!isRoot || session.Role != "Super Administrator") {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "only root super administrators can manage tenants"})
 		return
 	}
 
@@ -1132,10 +1195,13 @@ func (h *Handler) handleTenantPrune(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	session, _ := h.getSession(r)
-	isRoot := session == nil || session.IsRootOperator()
-	if !isRoot {
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": "only root administrators can trigger retention prune"})
+	session, ok := h.getSession(r)
+	if !ok || session == nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+		return
+	}
+	if !session.IsRootOperator() || session.Role != "Super Administrator" {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "only root super administrators can trigger retention prune"})
 		return
 	}
 

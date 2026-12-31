@@ -147,9 +147,21 @@ func (h *Handler) handleUEBASimulate(w http.ResponseWriter, r *http.Request) {
 	tenant := h.tenantScope(r)
 	anomaly, err := h.uebaEngine.SimulateAnomaly(r.Context(), tenant, req.Username, req.AnomalyType, req.SourceIP, req.DeviceName)
 	if err != nil {
+		h.recordAudit(r, "UEBA_SIMULATE_ANOMALY", "ueba/simulate", "FAILED", map[string]interface{}{
+			"username":     req.Username,
+			"anomaly_type": req.AnomalyType,
+			"error":        err.Error(),
+		})
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
+
+	h.recordAudit(r, "UEBA_SIMULATE_ANOMALY", "ueba/simulate", "SUCCESS", map[string]interface{}{
+		"username":     req.Username,
+		"anomaly_type": req.AnomalyType,
+		"source_ip":    req.SourceIP,
+		"tenant":       tenant,
+	})
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"status":  "simulated",
@@ -174,9 +186,19 @@ func (h *Handler) handleUEBAResetRisk(w http.ResponseWriter, r *http.Request) {
 
 	tenant := h.tenantScope(r)
 	if err := h.pgDB.ResetUEBARiskScore(r.Context(), tenant, req.Username); err != nil {
+		h.recordAudit(r, "UEBA_RESET_RISK", "ueba/user/"+req.Username, "FAILED", map[string]interface{}{
+			"username": req.Username,
+			"tenant":   tenant,
+			"error":    err.Error(),
+		})
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
+
+	h.recordAudit(r, "UEBA_RESET_RISK", "ueba/user/"+req.Username, "SUCCESS", map[string]interface{}{
+		"username": req.Username,
+		"tenant":   tenant,
+	})
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"status":   "success",
@@ -253,6 +275,11 @@ func (h *Handler) handleUEBAGeoIPUpload(w http.ResponseWriter, r *http.Request) 
 		_ = h.pgDB.SaveSetting(r.Context(), "ueba_geoip_db_path", targetPath)
 	}
 	h.uebaEngine.SetGeoResolverWithSource(resolver, targetPath)
+
+	h.recordAudit(r, "UEBA_GEOIP_UPLOAD", "ueba/geoip", "SUCCESS", map[string]interface{}{
+		"path":        targetPath,
+		"entry_count": resolver.EntryCount(),
+	})
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"status": "loaded",

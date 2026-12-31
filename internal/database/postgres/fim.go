@@ -77,6 +77,19 @@ func (db *DB) ResolveAgentByUUID(ctx context.Context, agentUUID string) (id uuid
 	return
 }
 
+// AuthenticateAgentByTokenHash resolves an enrolled endpoint agent by its SHA-256 auth_token_hash.
+func (db *DB) AuthenticateAgentByTokenHash(ctx context.Context, tokenHash string) (id uuid.UUID, agentUUID, tenantSlug, hostname, ipAddress, osType string, err error) {
+	if tokenHash == "" {
+		return uuid.Nil, "", "", "", "", "", errors.New("empty agent auth token hash")
+	}
+	err = db.pool.QueryRow(ctx, `
+		SELECT id, agent_uuid, tenant_slug, hostname, ip_address, os_type
+		FROM endpoint_agents
+		WHERE auth_token_hash = $1 AND auth_token_hash != ''
+	`, tokenHash).Scan(&id, &agentUUID, &tenantSlug, &hostname, &ipAddress, &osType)
+	return
+}
+
 // SaveFIMEvents inserts a batch of FIM events
 func (db *DB) SaveFIMEvents(ctx context.Context, tenantSlug string, agentID uuid.UUID, events []models.FIMEvent) error {
 	if len(events) == 0 {

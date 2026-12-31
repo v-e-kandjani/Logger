@@ -28,6 +28,11 @@ func (h *Handler) handleEndpointAgentRansomware(w http.ResponseWriter, r *http.R
 	if agentUUID == "" {
 		agentUUID = r.Header.Get("X-Agent-UUID")
 	}
+	var ok bool
+	agentUUID, ok = h.enforceAgentUUIDMatch(w, r, agentUUID)
+	if !ok {
+		return
+	}
 	if agentUUID == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "agent_uuid is required"})
 		return

@@ -123,6 +123,7 @@ func (db *DB) EnsureEndpointSchema(ctx context.Context) error {
 
 	CREATE INDEX IF NOT EXISTS idx_endpoint_agents_tenant ON endpoint_agents(tenant_slug);
 	CREATE INDEX IF NOT EXISTS idx_endpoint_agents_uuid ON endpoint_agents(agent_uuid);
+	CREATE INDEX IF NOT EXISTS idx_endpoint_agents_token_hash ON endpoint_agents(auth_token_hash);
 	CREATE INDEX IF NOT EXISTS idx_endpoint_agents_status ON endpoint_agents(status);
 	CREATE INDEX IF NOT EXISTS idx_endpoint_agents_last_seen ON endpoint_agents(last_seen);
 	CREATE INDEX IF NOT EXISTS idx_endpoint_agents_os_type ON endpoint_agents(os_type);
