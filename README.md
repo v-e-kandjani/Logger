@@ -264,6 +264,10 @@ curl -O -J "http://localhost:8080/api/v1/archives/download?id=<ARCHIVE_ID>&type=
 - 🌐 [**Network Architecture & Port Specifications**](docs/PORT_SPECIFICATIONS.md) — Complete port matrix, database loopback isolation (PostgreSQL 5432 & ClickHouse 8123/9000), edge proxy daemon WAN egress, and firewall setup.
 - 🚀 [**Upgrade & Zero-Data-Loss Maintenance Guide**](UPGRADE.md) — 1-click web upgrades, automated pre-upgrade database snapshots, and rollback instructions.
 
+- **v1.14.5** (Clean 6-Column Clickable Endpoints List & Unified Per-Endpoint Command Center Modal):
+  - **Streamlined Agents List (`web/templates/index.html`, `web/static/js/app.js`, `web/static/css/endpoint.css`)**: Simplified the Agents table to the 6 core operational columns (`Endpoint / Hostname`, `Operating System`, `Agent Version`, `Device Health`, `Hardware (CPU / RAM / Disk)`, `Status`) with clickable master-detail rows.
+  - **Per-Endpoint Command Center Modal (`inspectEndpointAgent`)**: Clicking any endpoint row opens its unified detail & operations modal featuring 1-click **RDP / SSH**, **Remote Shell**, **Patch Dry-Run**, **Security Patch**, **Upgrade All**, **Upgrade Agent**, **Active Response**, **Policy**, **Reboot**, plus a live per-endpoint pending patches list with 1-click install (100% TR/EN).
+
 - **v1.14.4** (Hotfix — JSON 404 Guard for Unmatched `/api/*` Routes, Safe Non-JSON Error Handling in Remote RDP/Shell UI & Atomic Self-Upgrade Binary Swap):
   - **Prevent HTML Fallback on `/api/*` (`internal/api/handler.go`)**: `handleDashboardUI` now returns a structured JSON `404` for any unmatched `/api/*` path instead of serving `index.html` (`<!DOCTYPE html>`).
   - **Safe Response Parsing in Remote Access UI (`web/static/js/remote-rdp.js`, `web/static/js/remote-terminal.js`)**: Replaced raw `res.json()` calls with `parseJSONResponse()` so stale backends or proxy HTML responses surface clear rebuild guidance instead of `Unexpected token '<'`.

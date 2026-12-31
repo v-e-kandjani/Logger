@@ -253,6 +253,10 @@ Valtrivo LogSeal platformunu en son sürüme güncellemek için iki yöntem mevc
 - 🌐 [**Ağ Mimarisi ve Port Gereksinimleri**](docs/PORT_SPECIFICATIONS.tr.md) — Tam port matrisi, veritabanı loopback izolasyonu (PostgreSQL 5432 & ClickHouse 8123/9000), edge proxy daemon WAN çıkışı ve firewall kurulumu.
 - 🚀 [**Yükseltme ve Sıfır Veri Kaybı Bakım Kılavuzu**](UPGRADE.md) — Tek tıkla web güncellemeleri, otomatik yükseltme öncesi veritabanı anlık görüntüleri ve geri alma yönergeleri.
 
+- **v1.14.5** (Sadeleştirilmiş 6 Sütunlu Tıklanabilir Uç Nokta Listesi & Birleşik Uç Nokta Yönetim Modalı):
+  - **Sade Ajanlar Listesi (`web/templates/index.html`, `web/static/js/app.js`, `web/static/css/endpoint.css`)**: Ajanlar tablosu yalnızca 6 temel sütuna (`Uç Nokta / Hostname`, `İşletim Sistemi`, `Ajan Sürümü`, `Cihaz Sağlığı`, `Donanım (CPU / RAM / Disk)`, `Durum`) indirildi ve her satır tıklanabilir hale getirildi.
+  - **Birleşik Uç Nokta Yönetim Modalı (`inspectEndpointAgent`)**: Herhangi bir uç noktaya tıklandığında açılan modal içine tek tıkla **RDP / SSH**, **Uzak Kabuk**, **Dry-Run**, **Güvenlik Yamaları**, **Tümünü Yükselt**, **Ajanı Güncelle**, **Aktif Müdahale**, **İlke Ata**, **Reboot** ve o uç noktaya ait bekleyen yamaların tek tıkla kurulum listesi (%100 TR/EN) eklendi.
+
 - **v1.14.4** (Düzeltme — Eşleşmeyen `/api/*` İstekleri İçin JSON 404 Koruması, Uzak RDP/Kabuk Arayüzünde Güvenli JSON Ayrıştırma & Atomik İkili Güncelleme):
   - **`/api/*` İçin HTML Yedek Koruması (`internal/api/handler.go`)**: `handleDashboardUI` artık eşleşmeyen `/api/*` yollarına `index.html` (`<!DOCTYPE html>`) yerine anlaşılır bir JSON `404` hatası döndürür.
   - **Uzak Erişim Arayüzünde Güvenli Yanıt Ayrıştırma (`web/static/js/remote-rdp.js`, `web/static/js/remote-terminal.js`)**: Ham `res.json()` çağrıları `parseJSONResponse()` ile değiştirilerek eski arka uç veya proxy HTML yanıtlarında `Unexpected token '<'` yerine net yeniden derleme yönlendirmesi gösterilir.

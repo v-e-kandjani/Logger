@@ -5,12 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Valtrivo LogSeal - Merkezi Log Yönetimi ve Zaman Damgalama</title>
     <link rel="icon" type="image/svg+xml" href="/static/images/favicon.svg">
-    <link rel="stylesheet" href="/static/css/tokens.css?v=1.14.4">
-    <link rel="stylesheet" href="/static/css/theme.css?v=1.14.4">
-    <link rel="stylesheet" href="/static/css/dashboard.css?v=1.14.4">
-    <link rel="stylesheet" href="/static/css/components.css?v=1.14.4">
-    <link rel="stylesheet" href="/static/css/endpoint.css?v=1.14.4">
-    <link rel="stylesheet" href="/static/css/reports.css?v=1.14.4">
+    <link rel="stylesheet" href="/static/css/tokens.css?v=1.14.5">
+    <link rel="stylesheet" href="/static/css/theme.css?v=1.14.5">
+    <link rel="stylesheet" href="/static/css/dashboard.css?v=1.14.5">
+    <link rel="stylesheet" href="/static/css/components.css?v=1.14.5">
+    <link rel="stylesheet" href="/static/css/endpoint.css?v=1.14.5">
+    <link rel="stylesheet" href="/static/css/reports.css?v=1.14.5">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
@@ -25,7 +25,7 @@
                     <img id="sidebar-brand-logo" src="/static/images/logo.svg" width="34" height="34" alt="Valtrivo LogSeal" style="display: block;">
                 </div>
                 <div class="brand-text">
-                    <h2>Valtrivo LogSeal <span class="badge badge-secondary" id="brand-version" style="font-size: 10px; font-weight: 600; vertical-align: middle;">v1.14.4</span></h2>
+                    <h2>Valtrivo LogSeal <span class="badge badge-secondary" id="brand-version" style="font-size: 10px; font-weight: 600; vertical-align: middle;">v1.14.5</span></h2>
                     <span style="font-size: 11px; color: var(--text-muted); display: block; margin-top: 2px;" data-i18n="app_subtitle">Merkezi Log Yönetimi ve Zaman Damgalama</span>
                     <span style="font-size: 10px; color: var(--accent); display: block; font-style: italic; margin-top: 2px;" data-i18n="app_tagline">“Her kayıt, zamanıyla kanıt.”</span>
                 </div>
@@ -1166,14 +1166,10 @@
                                     <th data-i18n="th_agent_health">Cihaz Sağlığı</th>
                                     <th data-i18n="th_agent_hardware">Donanım Kullanımı (CPU / RAM / Disk)</th>
                                     <th data-i18n="th_agent_status">Durum</th>
-                                    <th data-i18n="th_agent_vulns">Zafiyetler</th>
-                                    <th data-i18n="th_agent_patches">Yamalar</th>
-                                    <th data-i18n="th_agent_last_seen">Son İletişim</th>
-                                    <th data-i18n="th_actions">İşlemler</th>
                                 </tr>
                             </thead>
                             <tbody id="ep-agents-tbody">
-                                <tr><td colspan="10" class="text-center" style="padding: 24px; color: var(--text-muted);" data-i18n="ep_loading_agents">Ajan verileri yükleniyor...</td></tr>
+                                <tr><td colspan="6" class="text-center" style="padding: 24px; color: var(--text-muted);" data-i18n="ep_loading_agents">Ajan verileri yükleniyor...</td></tr>
                             </tbody>
                         </table>
                     </div>
@@ -4516,7 +4512,7 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
                 <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); margin-bottom: 20px;">
                     <div class="stat-card">
                         <div class="stat-header" data-i18n="upd_stat_installed_ver">Installed Version</div>
-                        <div class="stat-value" id="upd-current-version" style="font-size: 1.5rem;">v1.14.4</div>
+                        <div class="stat-value" id="upd-current-version" style="font-size: 1.5rem;">v1.14.5</div>
                         <div class="stat-sub">Valtrivo LogSeal Platform</div>
                     </div>
                     <div class="stat-card">
@@ -6913,43 +6909,49 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
         </div>
     </div>
 
-    <!-- MODAL: Endpoint Agent Details -->
+    <!-- MODAL: Endpoint Agent Details & Operations Command Center -->
     <div class="modal-backdrop" id="modal-endpoint-agent-detail" style="display: none;">
-        <div class="modal" style="max-width: 820px; width: 95%; max-height: 90vh; display: flex; flex-direction: column;">
+        <div class="modal" style="max-width: 920px; width: 95%; max-height: 90vh; display: flex; flex-direction: column;">
             <div class="modal-header" style="flex-shrink: 0;">
                 <div>
-                    <h3 style="margin: 0; font-size: 1.15rem;" id="agent-detail-hostname">Uç Nokta Ajan Detayı</h3>
+                    <h3 style="margin: 0; font-size: 1.15rem; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                        <span id="agent-detail-hostname">Uç Nokta Ajan Detayı</span>
+                        <span id="agent-detail-status-badge"></span>
+                    </h3>
                     <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 2px;" id="agent-detail-uuid">UUID: -</div>
                 </div>
                 <button class="btn-close" onclick="closeAgentDetailModal()">&times;</button>
             </div>
             <div class="modal-body" style="padding: 20px; overflow-y: auto; flex: 1;">
-                <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 20px;">
+                <!-- 1-Click Remote Operations Toolbar (RDP, Shell, Patching, Active Response, Policy, Upgrade, Reboot) -->
+                <div class="ep-detail-ops-bar" id="agent-detail-ops-bar"></div>
+
+                <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 18px;">
                     <div class="stat-card" style="padding: 12px;">
-                        <div class="stat-title">İşletim Sistemi</div>
+                        <div class="stat-title" data-i18n="th_agent_os">İşletim Sistemi</div>
                         <div class="stat-value" id="detail-card-os" style="font-size: 14px; margin-top: 4px;">-</div>
                     </div>
                     <div class="stat-card" style="padding: 12px;">
                         <div class="stat-title">IP &amp; MAC</div>
-                        <div class="stat-value" id="detail-card-net" style="font-size: 14px; margin-top: 4px;">-</div>
+                        <div class="stat-value" id="detail-card-net" style="font-size: 13px; margin-top: 4px; font-family: var(--font-mono);">-</div>
                     </div>
                     <div class="stat-card" style="padding: 12px;">
-                        <div class="stat-title">Ajan Sürümü</div>
+                        <div class="stat-title" data-i18n="th_agent_version">Ajan Sürümü</div>
                         <div class="stat-value" id="detail-card-ver" style="font-size: 14px; margin-top: 4px;">-</div>
                     </div>
                     <div class="stat-card" style="padding: 12px;">
-                        <div class="stat-title">Sağlık Skoru</div>
+                        <div class="stat-title" data-i18n="th_agent_health">Sağlık Skoru</div>
                         <div class="stat-value" id="detail-card-health" style="font-size: 14px; margin-top: 4px; color: var(--success);">100 / 100</div>
                     </div>
                 </div>
 
                 <div class="panel" style="padding: 16px; margin-bottom: 16px;">
-                    <h4 style="font-size: 13px; font-weight: 600; margin-bottom: 12px;">📊 Donanım Kullanımı &amp; Kaynak Telemetrisi</h4>
+                    <h4 style="font-size: 13px; font-weight: 600; margin-bottom: 12px;" data-i18n="ep_detail_hw_title">📊 Donanım Kullanımı &amp; Kaynak Telemetrisi</h4>
                     <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 14px;">
                         <!-- CPU Usage -->
                         <div style="background: rgba(15, 23, 42, 0.4); padding: 12px; border-radius: 6px; border: 1px solid var(--border-color);">
                             <div style="display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 6px;">
-                                <span>İşlemci (CPU)</span>
+                                <span data-i18n="ep_detail_cpu">İşlemci (CPU)</span>
                                 <strong id="detail-card-cpu-pct">0%</strong>
                             </div>
                             <div style="background: rgba(255, 255, 255, 0.08); height: 8px; border-radius: 4px; overflow: hidden;">
@@ -6960,7 +6962,7 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
                         <!-- RAM Usage -->
                         <div style="background: rgba(15, 23, 42, 0.4); padding: 12px; border-radius: 6px; border: 1px solid var(--border-color);">
                             <div style="display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 6px;">
-                                <span>Bellek (RAM)</span>
+                                <span data-i18n="ep_detail_ram">Bellek (RAM)</span>
                                 <strong id="detail-card-ram-pct">0%</strong>
                             </div>
                             <div style="background: rgba(255, 255, 255, 0.08); height: 8px; border-radius: 4px; overflow: hidden;">
@@ -6972,7 +6974,7 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
                         <!-- Disk Usage -->
                         <div style="background: rgba(15, 23, 42, 0.4); padding: 12px; border-radius: 6px; border: 1px solid var(--border-color);">
                             <div style="display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 6px;">
-                                <span>Disk Doluluk Oranı</span>
+                                <span data-i18n="ep_detail_disk">Disk Doluluk Oranı</span>
                                 <strong id="detail-card-disk-pct">0%</strong>
                             </div>
                             <div style="background: rgba(255, 255, 255, 0.08); height: 8px; border-radius: 4px; overflow: hidden;">
@@ -6983,20 +6985,19 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
                     </div>
 
                     <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; font-size: 12px; border-top: 1px solid var(--border-color); padding-top: 10px;">
-                        <div><strong>Aktif İlke:</strong> <span id="detail-card-policy">Default Balanced Endpoint Policy</span></div>
-                        <div><strong>İlke Revizyonu:</strong> <span id="detail-card-policy-rev">Rev 1</span></div>
-                        <div><strong>Ajan RAM (RSS):</strong> <span id="detail-card-ram">-</span></div>
-                        <div><strong>Sistem Çalışma Süresi (Uptime):</strong> <span id="detail-card-uptime">-</span></div>
-                        <div><strong>Yeniden Başlatma (Reboot):</strong> <span id="detail-card-reboot">Gerekmiyor</span></div>
-                        <div><strong>Son Kalp Atışı:</strong> <span id="detail-card-last-seen">-</span></div>
+                        <div><strong data-i18n="ep_detail_policy_lbl">Aktif İlke:</strong> <span id="detail-card-policy">Default Balanced Endpoint Policy</span></div>
+                        <div><strong data-i18n="ep_detail_rev_lbl">İlke Revizyonu:</strong> <span id="detail-card-policy-rev">Rev 1</span></div>
+                        <div><strong data-i18n="ep_detail_agent_ram_lbl">Ajan RAM (RSS):</strong> <span id="detail-card-ram">-</span></div>
+                        <div><strong data-i18n="ep_detail_uptime_lbl">Çalışma Süresi (Uptime):</strong> <span id="detail-card-uptime">-</span></div>
+                        <div><strong data-i18n="ep_detail_reboot_lbl">Yeniden Başlatma (Reboot):</strong> <span id="detail-card-reboot">-</span></div>
+                        <div><strong data-i18n="ep_detail_lastseen_lbl">Son İletişim:</strong> <span id="detail-card-last-seen">-</span></div>
                     </div>
                 </div>
 
                 <div class="panel" style="padding: 16px;">
-                    <h4 style="font-size: 13px; font-weight: 600; margin-bottom: 10px;">🛡️ Tespit Edilen Zafiyetler &amp; Yama Eksikleri</h4>
-                    <div id="detail-vuln-patch-summary" style="font-size: 12px; color: var(--text-muted);">
-                        Bu uç noktada tespit edilmiş açık güvenlik uyarısı bulunmamaktadır.
-                    </div>
+                    <h4 style="font-size: 13px; font-weight: 600; margin-bottom: 10px;" data-i18n="ep_detail_vulns_patches_title">🛡️ Zafiyetler &amp; Bekleyen Yamalar (PatchMon)</h4>
+                    <div id="detail-vuln-patch-summary" style="font-size: 12px; color: var(--text-muted); margin-bottom: 10px;"></div>
+                    <div id="detail-pending-patches-list" style="max-height: 240px; overflow-y: auto;"></div>
                 </div>
             </div>
             <div class="modal-footer" style="padding: 12px 20px; display: flex; justify-content: flex-end; border-top: 1px solid var(--border-color); flex-shrink: 0;">
@@ -8877,10 +8878,10 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
         </div>
     </div>
 
-    <script src="/static/js/marked.min.js?v=1.14.4"></script>
-    <script src="/static/js/translations.js?v=1.14.4"></script>
-    <script src="/static/js/remote-terminal.js?v=1.14.4"></script>
-    <script src="/static/js/remote-rdp.js?v=1.14.4"></script>
-    <script src="/static/js/app.js?v=1.14.4"></script>
+    <script src="/static/js/marked.min.js?v=1.14.5"></script>
+    <script src="/static/js/translations.js?v=1.14.5"></script>
+    <script src="/static/js/remote-terminal.js?v=1.14.5"></script>
+    <script src="/static/js/remote-rdp.js?v=1.14.5"></script>
+    <script src="/static/js/app.js?v=1.14.5"></script>
 </body>
 </html>

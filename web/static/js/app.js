@@ -8917,14 +8917,13 @@ async function loadEndpointAgents() {
 
         const t = window.i18n ? window.i18n.t.bind(window.i18n) : (k) => k;
         if (agents.length === 0) {
-            tbody.innerHTML = `<tr><td colspan="10" class="text-center" style="padding: 32px; color: var(--text-muted);">${t('ep_no_agents')}</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="6" class="text-center" style="padding: 32px; color: var(--text-muted);">${t('ep_no_agents')}</td></tr>`;
             return;
         }
 
         tbody.innerHTML = agents.map(a => {
             const osBadge = renderOSBadge(a.os_type, a.os_name);
             const statusBadge = renderAgentStatusBadge(a.status, a.last_seen);
-            const relativeTime = formatRelativeTime(a.last_seen);
 
             // Parse Hardware Telemetry
             let resUsage = {};
@@ -8962,22 +8961,8 @@ async function loadEndpointAgents() {
             `;
 
             // Version badge
-            const t = window.i18n ? window.i18n.t.bind(window.i18n) : (k) => k;
             const agentVer = a.agent_version ? (a.agent_version.startsWith('v') ? a.agent_version : 'v' + a.agent_version) : 'v0.1.5';
             const verBadge = `<span class="badge badge-success" style="font-family: var(--font-mono); font-size: 10px;">${escapeHtml(agentVer)}</span>`;
-
-            const critVulnBadge = a.critical_vulns_count > 0 
-                ? `<span class="badge badge-danger" style="margin-right: 4px;">${a.critical_vulns_count} Crit</span>` 
-                : '';
-            const totalVulnBadge = a.open_vulns_count > 0
-                ? `<span class="badge badge-secondary">${a.open_vulns_count} ${t('status_total')}</span>`
-                : `<span style="color: var(--success); font-size: 11px;">${t('status_clean')}</span>`;
-            const patchBadge = a.missing_patches_count > 0
-                ? `<span class="badge badge-warning">${a.missing_patches_count} ${t('status_missing')}</span>`
-                : `<span style="color: var(--success); font-size: 11px;">${t('status_updated')}</span>`;
-            const rebootBadge = a.reboot_required
-                ? `<span class="badge badge-warning" style="margin-left: 4px;" title="${t('status_reboot_pending')}">🔄 Reboot</span>`
-                : '';
 
             const isolatedBadge = a.is_isolated
                 ? `<span class="badge" style="background: rgba(239, 68, 68, 0.2); color: #ef4444; border: 1px solid rgba(239, 68, 68, 0.4); animation: pulse 2s infinite; font-weight: 700; font-size: 10px; margin-left: 6px;">🛡️ ${t('endpoint_isolated_badge')}</span>`
@@ -8985,14 +8970,12 @@ async function loadEndpointAgents() {
             const tunnelBadge = tunnelOnlineSet.has(a.agent_uuid)
                 ? `<span class="badge" style="background: rgba(34, 211, 238, 0.15); color: #22d3ee; border: 1px solid rgba(34, 211, 238, 0.35); font-size: 9.5px; margin-left: 6px;" title="${escapeHtml(t('remote_tunnel_online_tip'))}">⚡ Tunnel</span>`
                 : '';
-            const safeHostArg = escapeHtml(a.hostname || a.ip_address || '').replace(/'/g, '&#39;');
-            const safeOsArg = escapeHtml(a.os_type || '').replace(/'/g, '&#39;');
 
             return `
-                <tr>
+                <tr class="ep-agent-row" onclick="inspectEndpointAgent('${escapeHtml(a.id)}')" title="${escapeHtml(t('ep_row_click_tip', 'Click to open RDP, Remote Shell, Patching & Details'))}">
                     <td>
                         <div style="font-weight: 600; display: flex; align-items: center; flex-wrap: wrap;">
-                            <span>${escapeHtml(a.hostname || t('status_unknown'))}</span>
+                            <span class="ep-agent-hostname-link">${escapeHtml(a.hostname || t('status_unknown'))}</span>
                             ${tunnelBadge}
                             ${isolatedBadge}
                         </div>
@@ -9003,21 +8986,11 @@ async function loadEndpointAgents() {
                     <td>${healthBadge}</td>
                     <td>${hwPills}</td>
                     <td>${statusBadge}</td>
-                    <td>${critVulnBadge}${totalVulnBadge}</td>
-                    <td>${patchBadge}${rebootBadge}</td>
-                    <td style="font-size: 11.5px; color: var(--text-muted);">${relativeTime}</td>
-                    <td style="white-space: nowrap;">
-                        <button class="btn btn-sm btn-outline" onclick="inspectEndpointAgent('${a.id}')">${t('btn_inspect_agent')}</button>
-                        <button class="btn btn-sm btn-outline" style="margin-left: 4px; color: #22d3ee; border-color: rgba(34, 211, 238, 0.45); font-family: var(--font-mono); font-weight: 700;" onclick="openRemoteShellModal('${a.id}', '${safeHostArg}', '${safeOsArg}')" title="${escapeHtml(t('btn_remote_shell_tip'))}">&gt;_</button>
-                        <button class="btn btn-sm btn-outline" style="margin-left: 4px; color: #a78bfa; border-color: rgba(167, 139, 250, 0.45);" onclick="openRemoteDesktopModal('${a.id}', '${safeHostArg}', '${safeOsArg}')" title="${escapeHtml(t('btn_remote_rdp_tip'))}">🖥️</button>
-                        <button class="btn btn-sm btn-outline" style="margin-left: 4px; color: #f59e0b; border-color: rgba(245, 158, 11, 0.4);" onclick="openActiveResponseModal('${a.id}', '${safeHostArg}', ${a.is_isolated ? 'true' : 'false'})" title="${t('endpoint_active_response_title')}">🛡️</button>
-                        <button class="btn btn-sm btn-outline" style="margin-left: 4px;" onclick="openAssignPolicyModal('${a.agent_uuid}', '${safeHostArg}', '${a.policy_id || ''}')" title="${t('btn_assign_policy')}">📋</button>
-                    </td>
                 </tr>
             `;
         }).join('');
     } catch (err) {
-        tbody.innerHTML = `<tr><td colspan="10" class="text-center" style="padding: 24px; color: var(--danger);">${escapeHtml(err.message)}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="6" class="text-center" style="padding: 24px; color: var(--danger);">${escapeHtml(err.message)}</td></tr>`;
     }
 }
 
@@ -9311,19 +9284,91 @@ async function purgeInactiveEndpointTokens() {
     }
 }
 
+async function triggerAgentUpgradeOne(agentId, hostname) {
+    const isEn = window.i18n && window.i18n.currentLang === 'en';
+    const msg = isEn
+        ? `Queue verified remote agent upgrade to the latest version for ${hostname}?`
+        : `${hostname} için doğrulanmış uzaktan ajan yükseltmesi kuyruğa alınsın mı?`;
+    if (!confirm(msg)) return;
+    try {
+        const res = await fetch('/api/v1/endpoint/agents/upgrade', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ agent_id: agentId, force: true })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        showToast(isEn
+            ? `🚀 Upgrade task queued for ${hostname} (target: ${data.target_version || 'latest'}).`
+            : `🚀 ${hostname} için ajan yükseltme görevi kuyruğa alındı (hedef: ${data.target_version || 'latest'}).`, 'success');
+    } catch (err) {
+        showToast(err.message, 'error');
+    }
+}
+window.triggerAgentUpgradeOne = triggerAgentUpgradeOne;
+
 async function inspectEndpointAgent(agentId) {
     const modal = document.getElementById('modal-endpoint-agent-detail');
     if (!modal) return;
+    const t = window.i18n ? window.i18n.t.bind(window.i18n) : (k, fb) => fb || k;
+    const isEn = window.i18n && window.i18n.currentLang === 'en';
 
     try {
         const tenant = currentTenantContext || localStorage.getItem('active_tenant_slug') || 'default';
         const res = await fetch(`/api/v1/endpoint/agents/${encodeURIComponent(agentId)}?tenant=${encodeURIComponent(tenant)}`);
-        if (!res.ok) throw new Error('Ajan detayı alınamadı');
+        if (!res.ok) throw new Error(isEn ? 'Failed loading endpoint details' : 'Ajan detayı alınamadı');
         const agent = await res.json();
 
-        document.getElementById('agent-detail-hostname').textContent = agent.hostname || 'Uç Nokta';
+        const safeId = escapeHtml(agent.id);
+        const safeHost = escapeHtml(agent.hostname || agent.ip_address || 'Endpoint').replace(/'/g, '&#39;');
+        const safeOs = escapeHtml(agent.os_type || '').replace(/'/g, '&#39;');
+        const safeUuid = escapeHtml(agent.agent_uuid || '').replace(/'/g, '&#39;');
+        const safePolicyId = escapeHtml(agent.policy_id || '').replace(/'/g, '&#39;');
+
+        document.getElementById('agent-detail-hostname').textContent = agent.hostname || (isEn ? 'Endpoint' : 'Uç Nokta');
+        const statusSlot = document.getElementById('agent-detail-status-badge');
+        if (statusSlot) statusSlot.innerHTML = renderAgentStatusBadge(agent.status, agent.last_seen);
         document.getElementById('agent-detail-uuid').textContent = `UUID: ${agent.agent_uuid} • Tenant: ${agent.tenant_slug}`;
+
+        // Render 1-Click Remote Operations Toolbar (RDP, Shell, Patching, Agent Upgrade, Active Response, Policy, Reboot)
+        const opsBar = document.getElementById('agent-detail-ops-bar');
+        if (opsBar) {
+            opsBar.innerHTML = `
+                <button class="btn btn-sm btn-primary" style="font-weight: 700;" onclick="closeAgentDetailModal(); openRemoteDesktopModal('${safeId}', '${safeHost}', '${safeOs}')">
+                    🖥️ ${escapeHtml(t('ep_op_rdp_ssh', 'RDP / SSH'))}
+                </button>
+                <button class="btn btn-sm btn-outline" style="color: #22d3ee; border-color: rgba(34,211,238,0.45); font-weight: 600;" onclick="closeAgentDetailModal(); openRemoteShellModal('${safeId}', '${safeHost}', '${safeOs}')">
+                    &gt;_ ${escapeHtml(t('ep_op_shell', 'Remote Shell'))}
+                </button>
+                <button class="btn btn-sm btn-outline" style="color: #38bdf8; border-color: rgba(56,189,248,0.45);" onclick="closeAgentDetailModal(); triggerHostDryRun('${safeId}', '${safeHost}', 'security_only')">
+                    🧪 ${escapeHtml(t('patchmon_btn_dryrun', 'Dry-Run'))}
+                </button>
+                <button class="btn btn-sm btn-warning" style="font-weight: 600;" onclick="closeAgentDetailModal(); triggerHostPatchUpgrade('${safeId}', '${safeHost}', 'security_only')">
+                    🛡️ ${escapeHtml(t('ep_op_patch_sec', 'Security Patch'))}
+                </button>
+                <button class="btn btn-sm btn-outline" style="color: #10b981; border-color: rgba(16,185,129,0.45);" onclick="closeAgentDetailModal(); triggerHostPatchUpgrade('${safeId}', '${safeHost}', 'all')">
+                    ⬆️ ${escapeHtml(t('patchmon_btn_all_upgrade', 'Upgrade All'))}
+                </button>
+                <button class="btn btn-sm btn-outline" style="color: #a78bfa; border-color: rgba(167,139,250,0.45);" onclick="triggerAgentUpgradeOne('${safeId}', '${safeHost}')">
+                    🚀 ${escapeHtml(t('ep_op_upgrade_agent', 'Upgrade Agent'))}
+                </button>
+                <button class="btn btn-sm btn-outline" style="color: #f59e0b; border-color: rgba(245,158,11,0.45);" onclick="closeAgentDetailModal(); openActiveResponseModal('${safeId}', '${safeHost}', ${agent.is_isolated ? 'true' : 'false'})">
+                    🚨 ${escapeHtml(t('ep_op_active_resp', 'Active Response'))}
+                </button>
+                <button class="btn btn-sm btn-outline" onclick="closeAgentDetailModal(); openAssignPolicyModal('${safeUuid}', '${safeHost}', '${safePolicyId}')">
+                    📋 ${escapeHtml(t('ep_op_policy', 'Policy'))}
+                </button>
+                <button class="btn btn-sm btn-outline" style="color: #ef4444; border-color: rgba(239,68,68,0.4);" onclick="rebootEndpoint('${safeId}', '${safeHost}')">
+                    🔄 ${escapeHtml(t('btn_reboot_endpoint', 'Reboot'))}
+                </button>
+            `;
+        }
+
         document.getElementById('detail-card-os').innerHTML = renderOSBadge(agent.os_type, agent.os_name);
+        const netEl = document.getElementById('detail-card-net');
+        if (netEl) {
+            netEl.innerHTML = `<div>${escapeHtml(agent.ip_address || '-')}</div><div style="font-size: 11px; color: var(--text-muted);">${escapeHtml(agent.mac_address || '')}</div>`;
+        }
         const cleanVer = agent.agent_version ? (agent.agent_version.startsWith('v') ? agent.agent_version : 'v' + agent.agent_version) : 'v0.1.5';
         document.getElementById('detail-card-ver').textContent = `${cleanVer} (${agent.architecture || 'amd64'})`;
         
@@ -9334,8 +9379,8 @@ async function inspectEndpointAgent(agentId) {
         document.getElementById('detail-card-policy').textContent = agent.policy_name || 'Default Balanced Policy';
         document.getElementById('detail-card-policy-rev').textContent = `Rev ${agent.policy_revision || 1}`;
         document.getElementById('detail-card-reboot').innerHTML = agent.reboot_required 
-            ? '<span class="badge badge-danger">⚠️ Yeniden Başlatma Bekliyor</span>' 
-            : '<span style="color: var(--success);">Gerekmiyor</span>';
+            ? `<span class="badge badge-danger">⚠️ ${escapeHtml(t('lbl_required', 'Required'))}</span>` 
+            : `<span style="color: var(--success);">${escapeHtml(t('lbl_no', 'No'))}</span>`;
         document.getElementById('detail-card-last-seen').textContent = formatRelativeTime(agent.last_seen);
 
         // Hardware Resource usage
@@ -9381,11 +9426,76 @@ async function inspectEndpointAgent(agentId) {
         if (resObj.uptime_seconds > 0) {
             const days = Math.floor(resObj.uptime_seconds / 86400);
             const hrs = Math.floor((resObj.uptime_seconds % 86400) / 3600);
-            document.getElementById('detail-card-uptime').textContent = `${days} gün, ${hrs} saat`;
+            document.getElementById('detail-card-uptime').textContent = isEn ? `${days}d ${hrs}h` : `${days} gün, ${hrs} saat`;
         } else {
             document.getElementById('detail-card-uptime').textContent = '-';
         }
         document.getElementById('detail-card-ram').textContent = formatBytes(resObj.ram_rss_bytes || 0);
+
+        // Populate Vulnerability & Pending Patches summary + interactive list
+        const sumEl = document.getElementById('detail-vuln-patch-summary');
+        const listEl = document.getElementById('detail-pending-patches-list');
+        if (sumEl) {
+            const crit = agent.critical_vulns_count || 0;
+            const openV = agent.open_vulns_count || 0;
+            const missP = agent.missing_patches_count || 0;
+            sumEl.innerHTML = `
+                <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+                    <span class="badge ${crit > 0 ? 'badge-danger' : 'badge-success'}">${crit} ${isEn ? 'Critical CVEs' : 'Kritik CVE'}</span>
+                    <span class="badge ${openV > 0 ? 'badge-warning' : 'badge-success'}">${openV} ${isEn ? 'Open CVEs' : 'Açık CVE'}</span>
+                    <span class="badge ${missP > 0 ? 'badge-warning' : 'badge-success'}">${missP} ${isEn ? 'Missing Patches' : 'Eksik Yama'}</span>
+                </div>
+            `;
+        }
+        if (listEl) {
+            listEl.innerHTML = `<div style="font-size: 12px; color: var(--text-muted); padding: 8px 0;">${escapeHtml(t('ep_loading_patches', 'Loading patches...'))}</div>`;
+            fetch(`/api/v1/endpoint/patches?tenant=${encodeURIComponent(tenant)}&status=missing&search=${encodeURIComponent(agent.hostname || '')}&limit=50`)
+                .then(r => r.ok ? r.json() : { patches: [] })
+                .then(pd => {
+                    const hostPatches = (pd.patches || []).filter(p => p.agent_id === agent.id);
+                    if (hostPatches.length === 0) {
+                        listEl.innerHTML = `<div style="font-size: 12px; color: var(--success); padding: 6px 0;">✓ ${escapeHtml(t('ep_detail_all_patched', 'No pending updates detected on this endpoint.'))}</div>`;
+                        return;
+                    }
+                    listEl.innerHTML = `
+                        <table class="data-table" style="font-size: 12px;">
+                            <thead>
+                                <tr>
+                                    <th>${escapeHtml(t('th_patch_id', 'Package / KB'))}</th>
+                                    <th>${escapeHtml(t('th_patch_title', 'Details'))}</th>
+                                    <th>${escapeHtml(t('th_severity', 'Severity'))}</th>
+                                    <th style="text-align: right;">${escapeHtml(t('th_actions', 'Action'))}</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${hostPatches.map(p => {
+                                    const safePid = escapeHtml(p.patch_id).replace(/'/g, '&#39;');
+                                    const safeTitle = escapeHtml(p.title || p.patch_id).replace(/'/g, '&#39;');
+                                    const verDelta = (p.current_version || p.available_version)
+                                        ? `<div style="font-family: var(--font-mono); font-size: 10.5px; color: #38bdf8;">${escapeHtml(p.current_version || '?')} ➔ ${escapeHtml(p.available_version || 'latest')}</div>`
+                                        : '';
+                                    const secTag = p.is_security ? `<span class="badge badge-danger" style="font-size: 9px; margin-left: 4px;">SEC</span>` : '';
+                                    return `
+                                        <tr>
+                                            <td><strong style="font-family: var(--font-mono); color: var(--accent);">${escapeHtml(p.kb_id || p.patch_id)}</strong>${secTag}${verDelta}</td>
+                                            <td>${escapeHtml(p.title || p.patch_id)}</td>
+                                            <td><span class="badge" style="background: rgba(148,163,184,0.2);">${escapeHtml(p.severity || 'MEDIUM')}</span></td>
+                                            <td style="text-align: right;">
+                                                <button class="btn btn-sm btn-primary" style="font-size: 10.5px; padding: 2px 8px;" onclick="closeAgentDetailModal(); openDeployPatchModal('${safeId}', '${safeHost}', '${safePid}', '${safeTitle}', '${safeOs}')">
+                                                    ${escapeHtml(t('ep_btn_install_patch', 'Install'))}
+                                                </button>
+                                            </td>
+                                        </tr>
+                                    `;
+                                }).join('')}
+                            </tbody>
+                        </table>
+                    `;
+                })
+                .catch(() => {
+                    listEl.innerHTML = '';
+                });
+        }
 
         modal.classList.add('active');
         modal.style.display = 'flex';
