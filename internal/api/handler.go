@@ -456,6 +456,11 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/endpoint/policies", h.requireWriteRoles(h.handleEndpointPolicies, "Security Analyst", "TenantAdmin"))
 	mux.HandleFunc("/api/v1/endpoint/policies/", h.requireWriteRoles(h.handleEndpointPolicyDetail, "Security Analyst", "TenantAdmin"))
 	mux.HandleFunc("/api/v1/endpoint/policies/assign", h.requireRoles(h.handleEndpointPolicyAssign, "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/endpoint/policies/apply-module", h.requireRoles(h.handleEndpointApplyModulePolicy, "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/endpoint/groups", h.requireWriteRoles(h.handleEndpointGroups, "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/endpoint/groups/", h.requireRoles(h.handleEndpointGroupDetail, "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/endpoint/groups/members", h.requireRoles(h.handleEndpointGroupMembers, "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/endpoint/groups/assign-policy", h.requireRoles(h.handleEndpointGroupAssignPolicy, "Security Analyst", "TenantAdmin"))
 
 	// SOAR & Automated Playbook Endpoints
 	mux.HandleFunc("/api/v1/soar/stats", h.requireAuth(h.handleSOARStats))

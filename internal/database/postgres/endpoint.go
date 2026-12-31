@@ -936,13 +936,14 @@ func (db *DB) UpdateAgentHeartbeat(ctx context.Context, hb models.AgentHeartbeat
 			    health_score = $7,
 			    updated_at = NOW()
 			WHERE agent_uuid = $1
-			RETURNING id, policy_id, policy_revision, os_type, architecture
+			RETURNING id, group_id, policy_id, policy_revision, os_type, architecture
 		)
 		SELECT u.id, u.policy_revision, u.os_type, u.architecture,
 		       COALESCE(p.revision, u.policy_revision, 1) as effective_revision,
 		       p.config_json
 		FROM updated u
-		LEFT JOIN endpoint_policies p ON u.policy_id = p.id
+		LEFT JOIN endpoint_agent_groups g ON u.group_id = g.id
+		LEFT JOIN endpoint_policies p ON COALESCE(u.policy_id, g.policy_id) = p.id
 	`
 
 	var agentDBID uuid.UUID
@@ -981,7 +982,10 @@ func (db *DB) UpdateAgentHeartbeat(ctx context.Context, hb models.AgentHeartbeat
 		}
 	}
 
-	needsUpdate := effectiveRevision > hb.PolicyRevision
+	needsUpdate := effectiveRevision > hb.PolicyRevision || agentRevision == 0
+	if needsUpdate && effectiveRevision > 0 {
+		_, _ = db.pool.Exec(ctx, `UPDATE endpoint_agents SET policy_revision = $1 WHERE id = $2`, effectiveRevision, agentDBID)
+	}
 	resp := &models.AgentHeartbeatResponse{
 		Ack:                   true,
 		ServerTime:            time.Now().UTC(),
@@ -1649,13 +1653,14 @@ func (db *DB) AssignAgentPolicy(ctx context.Context, agentUUID string, policyID 
 	return nil
 }
 
-// GetAgentPolicyConfig retrieves the effective policy config for an agent
+// GetAgentPolicyConfig retrieves the effective policy config for an agent (explicit -> group -> default)
 func (db *DB) GetAgentPolicyConfig(ctx context.Context, agentUUID string) (*models.EndpointPolicyConfig, int, error) {
 	query := `
 		SELECT COALESCE(p.revision, 1), p.config_json
 		FROM endpoint_agents a
-		LEFT JOIN endpoint_policies p ON a.policy_id = p.id
-		WHERE a.agent_uuid = $1
+		LEFT JOIN endpoint_agent_groups g ON a.group_id = g.id
+		LEFT JOIN endpoint_policies p ON COALESCE(a.policy_id, g.policy_id) = p.id
+		WHERE a.agent_uuid = $1 AND p.config_json IS NOT NULL
 	`
 	var rev int
 	var cfgJSON []byte

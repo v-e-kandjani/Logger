@@ -5,12 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Valtrivo LogSeal - Merkezi Log Yönetimi ve Zaman Damgalama</title>
     <link rel="icon" type="image/svg+xml" href="/static/images/favicon.svg">
-    <link rel="stylesheet" href="/static/css/tokens.css?v=1.14.6">
-    <link rel="stylesheet" href="/static/css/theme.css?v=1.14.6">
-    <link rel="stylesheet" href="/static/css/dashboard.css?v=1.14.6">
-    <link rel="stylesheet" href="/static/css/components.css?v=1.14.6">
-    <link rel="stylesheet" href="/static/css/endpoint.css?v=1.14.6">
-    <link rel="stylesheet" href="/static/css/reports.css?v=1.14.6">
+    <link rel="stylesheet" href="/static/css/tokens.css?v=1.14.7">
+    <link rel="stylesheet" href="/static/css/theme.css?v=1.14.7">
+    <link rel="stylesheet" href="/static/css/dashboard.css?v=1.14.7">
+    <link rel="stylesheet" href="/static/css/components.css?v=1.14.7">
+    <link rel="stylesheet" href="/static/css/endpoint.css?v=1.14.7">
+    <link rel="stylesheet" href="/static/css/reports.css?v=1.14.7">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
@@ -25,7 +25,7 @@
                     <img id="sidebar-brand-logo" src="/static/images/logo.svg" width="34" height="34" alt="Valtrivo LogSeal" style="display: block;">
                 </div>
                 <div class="brand-text">
-                    <h2>Valtrivo LogSeal <span class="badge badge-secondary" id="brand-version" style="font-size: 10px; font-weight: 600; vertical-align: middle;">v1.14.6</span></h2>
+                    <h2>Valtrivo LogSeal <span class="badge badge-secondary" id="brand-version" style="font-size: 10px; font-weight: 600; vertical-align: middle;">v1.14.7</span></h2>
                     <span style="font-size: 11px; color: var(--text-muted); display: block; margin-top: 2px;" data-i18n="app_subtitle">Merkezi Log Yönetimi ve Zaman Damgalama</span>
                     <span style="font-size: 10px; color: var(--accent); display: block; font-style: italic; margin-top: 2px;" data-i18n="app_tagline">“Her kayıt, zamanıyla kanıt.”</span>
                 </div>
@@ -1499,11 +1499,21 @@
                             <h4 style="font-size: 15px; font-weight: 600;" data-i18n="ep_fim_title">📁 Dosya ve Kayıt Defteri Bütünlük İzleme (FIM)</h4>
                             <p style="font-size: 12px; color: var(--text-muted); margin-top: 2px;" data-i18n="ep_fim_desc">Kritik sistem ikilileri, konfigürasyon dosyaları ve Windows kayıt defteri kovanlarındaki izinsiz değişiklikleri ve MITRE ATT&CK tekniklerini tespit edin</p>
                         </div>
-                        <div style="display: flex; gap: 8px;">
+                        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                            <button class="btn btn-primary" onclick="openModulePolicyModal('fim')" style="font-weight: 600;"><i class="fas fa-shield-alt"></i> <span data-i18n="btn_fim_policy_groups">🛡️ FIM Politikası &amp; Gruplar</span></button>
                             <button class="btn btn-outline" onclick="openFIMBaselines()" data-i18n="btn_fim_view_baselines"><i class="fas fa-fingerprint"></i> Kriptografik Referanslar (Baselines)</button>
                             <button class="btn btn-secondary" onclick="simulateFIMEvent()" data-i18n="btn_fim_simulate" title="Simüle edilmiş bütünlük ihlali oluşturur"><i class="fas fa-flask"></i> ⚡ Test Olayı Oluştur</button>
-                            <button class="btn btn-primary" onclick="loadEndpointFIM()" data-i18n="btn_refresh"><i class="fas fa-sync-alt"></i> Yenile</button>
+                            <button class="btn btn-outline" onclick="loadEndpointFIM()" data-i18n="btn_refresh"><i class="fas fa-sync-alt"></i> Yenile</button>
                         </div>
+                    </div>
+
+                    <!-- Active FIM Policies & Group Coverage -->
+                    <div class="panel" style="padding: 14px 16px; margin-bottom: 16px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;">
+                            <h5 style="margin: 0; font-size: 13.5px; font-weight: 700;" data-i18n="fim_active_policies_title">📋 Aktif FIM İlkeleri &amp; Uç Nokta / Grup Kapsamı</h5>
+                            <button class="btn btn-sm btn-outline" onclick="openModulePolicyModal('fim')" data-i18n="mod_pol_btn_new_apply">+ Yeni FIM İlkesi / Grup Ata</button>
+                        </div>
+                        <div id="fim-active-policies-box" style="font-size: 12px; color: var(--text-muted);">...</div>
                     </div>
 
                     <!-- FIM Summary Cards -->
@@ -1607,11 +1617,21 @@
                             <h4 style="font-size: 15px; font-weight: 600;" data-i18n="ep_usb_title">🛡️ USB ve Çevre Birim DLP Denetimi</h4>
                             <p style="font-size: 12px; color: var(--text-muted); margin-top: 2px;" data-i18n="ep_usb_desc">Uç noktalara takılan USB bellek ve harici depolama aygıtlarını izleyin, salt okunur veya engelleme ilkeleri uygulayın, veri sızıntılarını önleyin</p>
                         </div>
-                        <div style="display: flex; gap: 8px;">
+                        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                            <button class="btn btn-primary" onclick="openModulePolicyModal('dlp')" style="font-weight: 600;"><i class="fas fa-shield-alt"></i> <span data-i18n="btn_dlp_policy_groups">🛡️ DLP Politikası &amp; Gruplar</span></button>
                             <button class="btn btn-outline" onclick="openUSBWhitelistModal()" data-i18n="btn_usb_view_whitelist"><i class="fas fa-list-check"></i> Onaylı Beyaz Liste</button>
                             <button class="btn btn-secondary" onclick="simulateUSBEvent()" data-i18n="btn_usb_simulate" title="Simüle edilmiş USB bağlantı olayı oluşturur"><i class="fas fa-flask"></i> ⚡ Test Olayı Oluştur</button>
-                            <button class="btn btn-primary" onclick="loadEndpointUSB()" data-i18n="btn_refresh"><i class="fas fa-sync-alt"></i> Yenile</button>
+                            <button class="btn btn-outline" onclick="loadEndpointUSB()" data-i18n="btn_refresh"><i class="fas fa-sync-alt"></i> Yenile</button>
                         </div>
+                    </div>
+
+                    <!-- Active USB/DLP Policies & Group Coverage -->
+                    <div class="panel" style="padding: 14px 16px; margin-bottom: 16px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;">
+                            <h5 style="margin: 0; font-size: 13.5px; font-weight: 700;" data-i18n="dlp_active_policies_title">📋 Aktif USB &amp; DLP İlkeleri &amp; Uç Nokta / Grup Kapsamı</h5>
+                            <button class="btn btn-sm btn-outline" onclick="openModulePolicyModal('dlp')" data-i18n="mod_pol_btn_new_dlp">+ Yeni DLP İlkesi / Grup Ata</button>
+                        </div>
+                        <div id="dlp-active-policies-box" style="font-size: 12px; color: var(--text-muted);">...</div>
                     </div>
 
                     <!-- USB Summary Stat Cards -->
@@ -4512,7 +4532,7 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
                 <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); margin-bottom: 20px;">
                     <div class="stat-card">
                         <div class="stat-header" data-i18n="upd_stat_installed_ver">Installed Version</div>
-                        <div class="stat-value" id="upd-current-version" style="font-size: 1.5rem;">v1.14.6</div>
+                        <div class="stat-value" id="upd-current-version" style="font-size: 1.5rem;">v1.14.7</div>
                         <div class="stat-sub">Valtrivo LogSeal Platform</div>
                     </div>
                     <div class="stat-card">
@@ -7179,6 +7199,46 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
                     </div>
                 </div>
 
+                <!-- FIM (File & Registry Integrity Monitoring - Phase L) -->
+                <div style="background: rgba(56, 189, 248, 0.04); border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 8px; padding: 14px; margin-top: 16px;">
+                    <div style="font-size: 12.5px; font-weight: 700; color: #38bdf8; margin-bottom: 10px;" data-i18n="grp_fim_policy">📁 Dosya ve Kayıt Defteri Bütünlük İzleme (FIM)</div>
+                    <div style="margin-bottom: 10px;">
+                        <label style="display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; cursor: pointer;">
+                            <input type="checkbox" id="policy-form-fim-enabled" checked style="transform: scale(1.15);">
+                            <span data-i18n="lbl_fim_enabled">FIM Bütünlük İzleme Aktif (FIM Enabled)</span>
+                        </label>
+                    </div>
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 10px;">
+                        <div>
+                            <label style="display: block; font-size: 11.5px; font-weight: 600; margin-bottom: 4px;" data-i18n="lbl_fim_interval">FIM Tarama Aralığı (sn)</label>
+                            <input type="number" id="policy-form-fim-interval" class="form-control" style="width: 100%;" min="30" max="86400" value="300">
+                        </div>
+                        <div>
+                            <label style="display: block; font-size: 11.5px; font-weight: 600; margin-bottom: 4px;" data-i18n="lbl_fim_severity">Önem Seviyesi Eşiği</label>
+                            <select id="policy-form-fim-threshold" class="form-control" style="width: 100%;">
+                                <option value="LOW">LOW</option>
+                                <option value="MEDIUM" selected>MEDIUM</option>
+                                <option value="HIGH">HIGH</option>
+                                <option value="CRITICAL">CRITICAL</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div style="margin-bottom: 8px;">
+                        <label style="display: block; font-size: 11.5px; font-weight: 600; margin-bottom: 4px;" data-i18n="lbl_fim_paths">İzlenecek Dosya / Dizin Yolları (Satır başına bir yol)</label>
+                        <textarea id="policy-form-fim-paths" class="form-control" rows="2" style="width: 100%; font-family: var(--font-mono); font-size: 11.5px;" placeholder="/etc/passwd&#10;/etc/ssh/sshd_config"></textarea>
+                    </div>
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+                        <div>
+                            <label style="display: block; font-size: 11.5px; font-weight: 600; margin-bottom: 4px;" data-i18n="lbl_fim_exclude">Hariç Tutulacak Yollar</label>
+                            <textarea id="policy-form-fim-exclude" class="form-control" rows="2" style="width: 100%; font-family: var(--font-mono); font-size: 11.5px;" placeholder="/var/log/*&#10;*.tmp"></textarea>
+                        </div>
+                        <div>
+                            <label style="display: block; font-size: 11.5px; font-weight: 600; margin-bottom: 4px;" data-i18n="lbl_fim_regkeys">Windows Kayıt Defteri Anahtarları</label>
+                            <textarea id="policy-form-fim-regkeys" class="form-control" rows="2" style="width: 100%; font-family: var(--font-mono); font-size: 11.5px;" placeholder="HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run"></textarea>
+                        </div>
+                    </div>
+                </div>
+
                 <!-- USB & Storage DLP Group (Phase M) -->
                 <div style="background: rgba(239, 68, 68, 0.04); border: 1px solid rgba(239, 68, 68, 0.2); border-radius: 8px; padding: 14px; margin-top: 16px;">
                     <div style="font-size: 12.5px; font-weight: 700; color: #f87171; margin-bottom: 10px;" data-i18n="grp_usb_dlp">🛡️ USB ve Çevre Birim Depolama DLP Denetimi</div>
@@ -7515,6 +7575,203 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
             <div class="modal-footer" style="padding: 12px 20px; display: flex; justify-content: flex-end; gap: 8px; border-top: 1px solid var(--border-color);">
                 <button class="btn btn-outline" onclick="closeRemotePatchModal()" data-i18n="btn_cancel">İptal</button>
                 <button class="btn btn-primary" onclick="submitRemotePatch()" data-i18n="btn_confirm_deploy">🚀 Uzaktan Dağıt &amp; Yükle</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL: FIM & DLP Module Policy + Endpoint Groups Manager -->
+    <div class="modal-backdrop" id="modal-module-policy" style="display: none;">
+        <div class="modal" style="max-width: 820px; width: 95%;">
+            <div class="modal-header">
+                <div>
+                    <h3 style="margin: 0; font-size: 1.1rem;" id="mod-policy-modal-title" data-i18n="fim_policy_modal_title">📁 FIM &amp; DLP İlke Yönetimi</h3>
+                    <div style="font-size: 0.78rem; color: var(--text-muted); margin-top: 2px;" id="mod-policy-modal-sub">-</div>
+                </div>
+                <button class="btn-close" onclick="closeModulePolicyModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div style="display: flex; gap: 8px; margin-bottom: 14px; border-bottom: 1px solid var(--border-color); padding-bottom: 10px;">
+                    <button class="btn btn-sm btn-primary" id="mod-pol-tab-policy" onclick="switchModulePolicyTab('policy')" data-i18n="mod_pol_tab_config">⚙️ İlke Ayarları &amp; Hedefleme</button>
+                    <button class="btn btn-sm btn-outline" id="mod-pol-tab-groups" onclick="switchModulePolicyTab('groups')" data-i18n="mod_pol_tab_groups">👥 Uç Nokta Grupları Yönetimi</button>
+                </div>
+
+                <!-- Tab 1: Policy Editor & Target Scope -->
+                <div id="mod-pol-pane-policy">
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
+                        <div>
+                            <label style="display: block; font-size: 11.5px; font-weight: 600; margin-bottom: 4px;" data-i18n="mod_pol_lbl_select">Mevcut İlke veya Yeni Oluştur</label>
+                            <select id="mod-pol-existing-select" class="form-control" style="width: 100%; font-size: 12px;" onchange="onModulePolicySelectChange()"></select>
+                        </div>
+                        <div>
+                            <label style="display: block; font-size: 11.5px; font-weight: 600; margin-bottom: 4px;" data-i18n="lbl_policy_name">İlke Adı *</label>
+                            <input type="text" id="mod-pol-name" class="form-control" style="width: 100%; font-size: 12.5px;">
+                        </div>
+                    </div>
+                    <div style="margin-bottom: 14px;">
+                        <label style="display: block; font-size: 11.5px; font-weight: 600; margin-bottom: 4px;" data-i18n="lbl_policy_desc">Açıklama</label>
+                        <input type="text" id="mod-pol-desc" class="form-control" style="width: 100%; font-size: 12px;">
+                    </div>
+
+                    <!-- FIM-Specific Controls -->
+                    <div id="mod-policy-fim-fields" style="background: rgba(56,189,248,0.05); border: 1px solid rgba(56,189,248,0.25); border-radius: 8px; padding: 14px; margin-bottom: 14px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;">
+                            <label style="display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 700; cursor: pointer;">
+                                <input type="checkbox" id="mod-fim-enabled" checked style="transform: scale(1.15);">
+                                <span data-i18n="lbl_fim_enabled">FIM Bütünlük İzleme Aktif</span>
+                            </label>
+                            <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                                <button type="button" class="btn btn-sm btn-outline" style="font-size: 10.5px; padding: 2px 8px;" onclick="appendFIMPathPreset('linux')">+ Linux</button>
+                                <button type="button" class="btn btn-sm btn-outline" style="font-size: 10.5px; padding: 2px 8px;" onclick="appendFIMPathPreset('windows')">+ Windows</button>
+                                <button type="button" class="btn btn-sm btn-outline" style="font-size: 10.5px; padding: 2px 8px;" onclick="appendFIMPathPreset('darwin')">+ macOS</button>
+                            </div>
+                        </div>
+                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px;">
+                            <div>
+                                <label style="display: block; font-size: 11px; font-weight: 600; margin-bottom: 4px;" data-i18n="lbl_fim_interval">FIM Tarama Aralığı (sn)</label>
+                                <input type="number" id="mod-fim-interval" class="form-control" min="30" max="86400" value="300">
+                            </div>
+                            <div>
+                                <label style="display: block; font-size: 11px; font-weight: 600; margin-bottom: 4px;" data-i18n="lbl_fim_severity">Önem Seviyesi Eşiği</label>
+                                <select id="mod-fim-threshold" class="form-control">
+                                    <option value="LOW">LOW</option>
+                                    <option value="MEDIUM" selected>MEDIUM</option>
+                                    <option value="HIGH">HIGH</option>
+                                    <option value="CRITICAL">CRITICAL</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div style="margin-bottom: 8px;">
+                            <label style="display: block; font-size: 11px; font-weight: 600; margin-bottom: 4px;" data-i18n="lbl_fim_paths">İzlenecek Dosya / Dizin Yolları (Satır başına bir yol)</label>
+                            <textarea id="mod-fim-paths" class="form-control" rows="3" style="width: 100%; font-family: var(--font-mono); font-size: 11.5px;"></textarea>
+                        </div>
+                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+                            <div>
+                                <label style="display: block; font-size: 11px; font-weight: 600; margin-bottom: 4px;" data-i18n="lbl_fim_exclude">Hariç Tutulacak Yollar</label>
+                                <textarea id="mod-fim-exclude" class="form-control" rows="2" style="width: 100%; font-family: var(--font-mono); font-size: 11.5px;"></textarea>
+                            </div>
+                            <div>
+                                <label style="display: block; font-size: 11px; font-weight: 600; margin-bottom: 4px;" data-i18n="lbl_fim_regkeys">Windows Kayıt Defteri Anahtarları</label>
+                                <textarea id="mod-fim-regkeys" class="form-control" rows="2" style="width: 100%; font-family: var(--font-mono); font-size: 11.5px;"></textarea>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- DLP-Specific Controls -->
+                    <div id="mod-policy-dlp-fields" style="display: none; background: rgba(239,68,68,0.05); border: 1px solid rgba(239,68,68,0.25); border-radius: 8px; padding: 14px; margin-bottom: 14px;">
+                        <div style="margin-bottom: 10px;">
+                            <label style="display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 700; cursor: pointer;">
+                                <input type="checkbox" id="mod-dlp-enabled" checked style="transform: scale(1.15);">
+                                <span data-i18n="lbl_usb_dlp_enabled">USB Donanım DLP Denetimi Aktif</span>
+                            </label>
+                        </div>
+                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px;">
+                            <div>
+                                <label style="display: block; font-size: 11px; font-weight: 600; margin-bottom: 4px;" data-i18n="lbl_usb_storage_mode">Depolama Erişim Modu</label>
+                                <select id="mod-dlp-mode" class="form-control">
+                                    <option value="allow" data-i18n="usb_mode_allow">İzin Ver (Allow All)</option>
+                                    <option value="read_only" data-i18n="usb_mode_read_only">Salt Okunur (Read-Only)</option>
+                                    <option value="block" selected data-i18n="usb_mode_block">Tamamen Engelle (Block All)</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label style="display: block; font-size: 11px; font-weight: 600; margin-bottom: 4px;" data-i18n="lbl_usb_scan_interval">USB Tarama Aralığı (sn)</label>
+                                <input type="number" id="mod-dlp-interval" class="form-control" min="5" max="300" value="30">
+                            </div>
+                        </div>
+                        <div style="display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 10px; font-size: 12px;">
+                            <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer;">
+                                <input type="checkbox" id="mod-dlp-whitelist">
+                                <span data-i18n="lbl_usb_enforce_whitelist">Yalnızca Beyaz Listedeki Aygıtlara İzin Ver</span>
+                            </label>
+                            <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer;">
+                                <input type="checkbox" id="mod-dlp-alert" checked>
+                                <span data-i18n="lbl_usb_alert_insertion">Her USB Takıldığında Bildirim Oluştur</span>
+                            </label>
+                        </div>
+                        <div style="margin-bottom: 10px;">
+                            <div style="font-size: 11px; font-weight: 600; margin-bottom: 4px;" data-i18n="lbl_dlp_blocked_classes">Engellenecek Cihaz Sınıfları</div>
+                            <div style="display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px;">
+                                <label style="display: inline-flex; align-items: center; gap: 5px; cursor: pointer;"><input type="checkbox" id="mod-dlp-cls-mass_storage" checked> USB Mass Storage</label>
+                                <label style="display: inline-flex; align-items: center; gap: 5px; cursor: pointer;"><input type="checkbox" id="mod-dlp-cls-mtp"> MTP (Phones)</label>
+                                <label style="display: inline-flex; align-items: center; gap: 5px; cursor: pointer;"><input type="checkbox" id="mod-dlp-cls-ptp"> PTP (Cameras)</label>
+                                <label style="display: inline-flex; align-items: center; gap: 5px; cursor: pointer;"><input type="checkbox" id="mod-dlp-cls-cdrom"> Optical / CD-ROM</label>
+                            </div>
+                        </div>
+                        <div>
+                            <label style="display: block; font-size: 11px; font-weight: 600; margin-bottom: 4px;" data-i18n="lbl_dlp_allowed_ids">İzin Verilen Aygıtlar (VID:PID veya Seri No, satır başına bir adet)</label>
+                            <textarea id="mod-dlp-allowed" class="form-control" rows="2" style="width: 100%; font-family: var(--font-mono); font-size: 11.5px;" placeholder="0781:5583&#10;SN-CORP-ENCRYPTED-01"></textarea>
+                        </div>
+                    </div>
+
+                    <!-- Target Scope Selector: Endpoints vs Groups vs All -->
+                    <div style="background: rgba(15,23,42,0.45); border: 1px solid var(--border-color); border-radius: 8px; padding: 14px;">
+                        <div style="font-size: 12.5px; font-weight: 700; margin-bottom: 10px;" data-i18n="mod_pol_target_title">🎯 Hedef Kapsam (Uç Nokta veya Grup Seçin)</div>
+                        <div style="display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 10px; font-size: 12.5px;">
+                            <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer;">
+                                <input type="radio" name="mod-pol-scope" value="endpoints" checked onchange="onModuleTargetScopeChange()">
+                                <span data-i18n="mod_pol_scope_endpoints">Seçili Uç Noktalar</span>
+                            </label>
+                            <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer;">
+                                <input type="radio" name="mod-pol-scope" value="groups" onchange="onModuleTargetScopeChange()">
+                                <span data-i18n="mod_pol_scope_groups">Seçili Uç Nokta Grupları</span>
+                            </label>
+                            <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer;">
+                                <input type="radio" name="mod-pol-scope" value="all" onchange="onModuleTargetScopeChange()">
+                                <span data-i18n="mod_pol_scope_all">Tüm Uç Noktalar (Kiracı Geneli)</span>
+                            </label>
+                        </div>
+
+                        <div id="mod-pol-target-endpoints">
+                            <div style="display: flex; gap: 8px; margin-bottom: 6px;">
+                                <button type="button" class="btn btn-sm btn-outline" style="font-size: 10.5px; padding: 2px 8px;" onclick="toggleAllTargetCheckboxes('endpoints', true)" data-i18n="btn_select_all">Tümünü Seç</button>
+                                <button type="button" class="btn btn-sm btn-outline" style="font-size: 10.5px; padding: 2px 8px;" onclick="toggleAllTargetCheckboxes('endpoints', false)" data-i18n="btn_clear_all">Temizle</button>
+                            </div>
+                            <div id="mod-pol-endpoints-checklist" style="max-height: 170px; overflow-y: auto; border: 1px solid var(--border-color); border-radius: 6px; padding: 6px;"></div>
+                        </div>
+
+                        <div id="mod-pol-target-groups" style="display: none;">
+                            <div style="display: flex; gap: 8px; margin-bottom: 6px;">
+                                <button type="button" class="btn btn-sm btn-outline" style="font-size: 10.5px; padding: 2px 8px;" onclick="toggleAllTargetCheckboxes('groups', true)" data-i18n="btn_select_all">Tümünü Seç</button>
+                                <button type="button" class="btn btn-sm btn-outline" style="font-size: 10.5px; padding: 2px 8px;" onclick="toggleAllTargetCheckboxes('groups', false)" data-i18n="btn_clear_all">Temizle</button>
+                            </div>
+                            <div id="mod-pol-groups-checklist" style="max-height: 170px; overflow-y: auto; border: 1px solid var(--border-color); border-radius: 6px; padding: 6px;"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Tab 2: Endpoint Groups Manager -->
+                <div id="mod-pol-pane-groups" style="display: none;">
+                    <div style="background: rgba(15,23,42,0.45); border: 1px solid var(--border-color); border-radius: 8px; padding: 14px; margin-bottom: 14px;">
+                        <div style="font-weight: 700; font-size: 12.5px; margin-bottom: 8px;" data-i18n="mod_grp_create_title">+ Yeni Uç Nokta Grubu Oluştur</div>
+                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px;">
+                            <input type="text" id="mod-grp-name" class="form-control" style="font-size: 12px;" placeholder="Örn: Finans İş İstasyonları" data-i18n-placeholder="mod_grp_name_ph">
+                            <input type="text" id="mod-grp-desc" class="form-control" style="font-size: 12px;" placeholder="Açıklama..." data-i18n-placeholder="lbl_policy_desc">
+                        </div>
+                        <div style="font-size: 11px; color: var(--text-muted); margin-bottom: 6px;" data-i18n="mod_grp_select_members">Üye Uç Noktaları Seçin</div>
+                        <div id="mod-grp-new-members" style="display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; max-height: 110px; overflow-y: auto;"></div>
+                        <button type="button" class="btn btn-sm btn-primary" onclick="createNewEndpointGroup()" data-i18n="mod_grp_btn_create">Grubu Oluştur</button>
+                    </div>
+
+                    <div id="mod-grp-edit-members-box" style="display: none; background: rgba(59,130,246,0.08); border: 1px solid rgba(59,130,246,0.35); border-radius: 8px; padding: 12px; margin-bottom: 12px;"></div>
+
+                    <div class="table-container panel" style="padding: 0;">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th data-i18n="mod_grp_th_name">Grup</th>
+                                    <th data-i18n="mod_grp_th_members">Üye Sayısı</th>
+                                    <th data-i18n="ep_detail_policy_lbl">Aktif İlke</th>
+                                    <th style="text-align: right;" data-i18n="th_actions">İşlem</th>
+                                </tr>
+                            </thead>
+                            <tbody id="mod-grp-list-tbody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-outline" onclick="closeModulePolicyModal()" data-i18n="btn_close">Kapat</button>
+                <button class="btn btn-primary" id="btn-mod-pol-apply" onclick="saveAndApplyModulePolicy()" style="font-weight: 700;" data-i18n="mod_pol_btn_save_apply">⚡ Kaydet &amp; Uygula</button>
             </div>
         </div>
     </div>
@@ -8878,10 +9135,11 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
         </div>
     </div>
 
-    <script src="/static/js/marked.min.js?v=1.14.6"></script>
-    <script src="/static/js/translations.js?v=1.14.6"></script>
-    <script src="/static/js/remote-terminal.js?v=1.14.6"></script>
-    <script src="/static/js/remote-rdp.js?v=1.14.6"></script>
-    <script src="/static/js/app.js?v=1.14.6"></script>
+    <script src="/static/js/marked.min.js?v=1.14.7"></script>
+    <script src="/static/js/translations.js?v=1.14.7"></script>
+    <script src="/static/js/remote-terminal.js?v=1.14.7"></script>
+    <script src="/static/js/remote-rdp.js?v=1.14.7"></script>
+    <script src="/static/js/fim-dlp-policy.js?v=1.14.7"></script>
+    <script src="/static/js/app.js?v=1.14.7"></script>
 </body>
 </html>

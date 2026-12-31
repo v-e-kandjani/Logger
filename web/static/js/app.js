@@ -10786,6 +10786,12 @@ function openCreatePolicyModal() {
     document.getElementById('policy-form-log-enabled').checked = true;
     document.getElementById('policy-form-channels').value = 'System, Application, Security';
     document.getElementById('policy-form-channel').value = 'stable';
+    if (document.getElementById('policy-form-fim-enabled')) document.getElementById('policy-form-fim-enabled').checked = true;
+    if (document.getElementById('policy-form-fim-interval')) document.getElementById('policy-form-fim-interval').value = 300;
+    if (document.getElementById('policy-form-fim-threshold')) document.getElementById('policy-form-fim-threshold').value = 'MEDIUM';
+    if (document.getElementById('policy-form-fim-paths')) document.getElementById('policy-form-fim-paths').value = '';
+    if (document.getElementById('policy-form-fim-exclude')) document.getElementById('policy-form-fim-exclude').value = '';
+    if (document.getElementById('policy-form-fim-regkeys')) document.getElementById('policy-form-fim-regkeys').value = '';
     if (document.getElementById('policy-form-usb-enabled')) document.getElementById('policy-form-usb-enabled').checked = true;
     if (document.getElementById('policy-form-usb-storage-mode')) document.getElementById('policy-form-usb-storage-mode').value = 'allow';
     if (document.getElementById('policy-form-usb-interval')) document.getElementById('policy-form-usb-interval').value = 30;
@@ -10827,6 +10833,12 @@ function openEditPolicyModal(policyId) {
     document.getElementById('policy-form-log-enabled').checked = cfg.log_collection_enabled !== false;
     document.getElementById('policy-form-channels').value = (cfg.event_channels && cfg.event_channels.length > 0) ? cfg.event_channels.join(', ') : 'System, Application, Security';
     document.getElementById('policy-form-channel').value = cfg.update_channel || 'stable';
+    if (document.getElementById('policy-form-fim-enabled')) document.getElementById('policy-form-fim-enabled').checked = cfg.fim_enabled !== false;
+    if (document.getElementById('policy-form-fim-interval')) document.getElementById('policy-form-fim-interval').value = cfg.fim_scan_interval_sec || 300;
+    if (document.getElementById('policy-form-fim-threshold')) document.getElementById('policy-form-fim-threshold').value = cfg.fim_severity_threshold || 'MEDIUM';
+    if (document.getElementById('policy-form-fim-paths')) document.getElementById('policy-form-fim-paths').value = (cfg.fim_paths || []).join('\n');
+    if (document.getElementById('policy-form-fim-exclude')) document.getElementById('policy-form-fim-exclude').value = (cfg.fim_exclude_paths || []).join('\n');
+    if (document.getElementById('policy-form-fim-regkeys')) document.getElementById('policy-form-fim-regkeys').value = (cfg.fim_registry_keys || []).join('\n');
     if (document.getElementById('policy-form-usb-enabled')) document.getElementById('policy-form-usb-enabled').checked = cfg.usb_control_enabled !== false;
     if (document.getElementById('policy-form-usb-storage-mode')) document.getElementById('policy-form-usb-storage-mode').value = cfg.usb_storage_mode || 'allow';
     if (document.getElementById('policy-form-usb-interval')) document.getElementById('policy-form-usb-interval').value = cfg.usb_scan_interval_sec || 30;
@@ -10883,6 +10895,12 @@ async function savePolicyModal() {
             log_collection_enabled: document.getElementById('policy-form-log-enabled').checked,
             event_channels: channels,
             update_channel: document.getElementById('policy-form-channel').value || 'stable',
+            fim_enabled: document.getElementById('policy-form-fim-enabled')?.checked !== false,
+            fim_scan_interval_sec: parseInt(document.getElementById('policy-form-fim-interval')?.value) || 300,
+            fim_severity_threshold: document.getElementById('policy-form-fim-threshold')?.value || 'MEDIUM',
+            fim_paths: (document.getElementById('policy-form-fim-paths')?.value || '').split(/[\n,]+/).map(s => s.trim()).filter(Boolean),
+            fim_exclude_paths: (document.getElementById('policy-form-fim-exclude')?.value || '').split(/[\n,]+/).map(s => s.trim()).filter(Boolean),
+            fim_registry_keys: (document.getElementById('policy-form-fim-regkeys')?.value || '').split(/[\n,]+/).map(s => s.trim()).filter(Boolean),
             usb_control_enabled: document.getElementById('policy-form-usb-enabled')?.checked !== false,
             usb_storage_mode: document.getElementById('policy-form-usb-storage-mode')?.value || 'allow',
             usb_scan_interval_sec: parseInt(document.getElementById('policy-form-usb-interval')?.value) || 30,
@@ -12364,6 +12382,7 @@ window.submitSOARManualRun = submitSOARManualRun;
 let currentFIMEventDetail = null;
 
 async function loadEndpointFIM() {
+    if (typeof window.loadModulePolicySummary === 'function') window.loadModulePolicySummary('fim');
     await Promise.allSettled([
         loadEndpointFIMSummary(),
         loadEndpointFIMEvents()
@@ -12738,6 +12757,7 @@ function switchUSBSubTab(tab) {
 }
 
 async function loadEndpointUSB() {
+    if (typeof window.loadModulePolicySummary === 'function') window.loadModulePolicySummary('dlp');
     loadEndpointUSBStats();
     if (activeUSBSubTab === 'devices') {
         loadEndpointUSBDevices();
