@@ -86,6 +86,8 @@ type Handler struct {
 	uebaEngine       *ueba.Engine
 	taskStreamHub    *TaskStreamHub
 	tunnelHub        *tunnel.Hub
+	tcpProxyMgr      *tunnel.TCPProxyManager
+	guacStore        *tunnel.GuacParamStore
 
 	manualArchiving   atomic.Bool
 	archiveMu         sync.Mutex
@@ -155,6 +157,8 @@ func NewHandler(
 		quotaEnforcer:    quota.NewQuotaEnforcer(pg),
 		taskStreamHub:    NewTaskStreamHub(),
 		tunnelHub:        tunnel.NewHub(),
+		tcpProxyMgr:      tunnel.NewTCPProxyManager(),
+		guacStore:        tunnel.NewGuacParamStore(),
 	}
 
 	if ae != nil {
@@ -435,9 +439,14 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/endpoint/tasks/cancel", h.requireRoles(h.handleEndpointTaskCancel, "Security Analyst", "TenantAdmin"))
 	mux.HandleFunc("/api/v1/endpoint/tasks/", h.requireAuth(h.handleEndpointTaskDetail))
 
-	// Remote Access Reverse Proxy Tunnel & Interactive Shell (Milestone 3)
+	// Remote Access Reverse Proxy Tunnel, Interactive Shell & Dual-Mode RDP/SSH (Milestones 3 & 4)
+	mux.HandleFunc("/api/v1/endpoint/remote/capabilities", h.requireAuth(h.handleRemoteCapabilities))
 	mux.HandleFunc("/api/v1/endpoint/remote/shell/start", h.requireRoles(h.handleRemoteShellStart, "Security Analyst", "TenantAdmin"))
 	mux.HandleFunc("/api/v1/endpoint/remote/shell/ws", h.requireRoles(h.handleRemoteShellWS, "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/endpoint/remote/rdp/native", h.requireRoles(h.handleRemoteNativeProxyStart, "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/endpoint/remote/rdp/file", h.requireRoles(h.handleRemoteRDPFileDownload, "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/endpoint/remote/rdp/html5/start", h.requireRoles(h.handleRemoteHTML5Start, "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/endpoint/remote/rdp/ws", h.requireRoles(h.handleRemoteHTML5WS, "Security Analyst", "TenantAdmin"))
 	mux.HandleFunc("/api/v1/endpoint/remote/sessions", h.requireAuth(h.handleRemoteSessionsList))
 	mux.HandleFunc("/api/v1/endpoint/remote/sessions/terminate", h.requireRoles(h.handleRemoteSessionTerminate, "Security Analyst", "TenantAdmin"))
 	mux.HandleFunc("/api/v1/endpoint/agents/upgrade", h.requireRoles(h.handleEndpointAgentUpgradeOne, "Security Analyst", "TenantAdmin"))

@@ -9009,6 +9009,7 @@ async function loadEndpointAgents() {
                     <td style="white-space: nowrap;">
                         <button class="btn btn-sm btn-outline" onclick="inspectEndpointAgent('${a.id}')">${t('btn_inspect_agent')}</button>
                         <button class="btn btn-sm btn-outline" style="margin-left: 4px; color: #22d3ee; border-color: rgba(34, 211, 238, 0.45); font-family: var(--font-mono); font-weight: 700;" onclick="openRemoteShellModal('${a.id}', '${safeHostArg}', '${safeOsArg}')" title="${escapeHtml(t('btn_remote_shell_tip'))}">&gt;_</button>
+                        <button class="btn btn-sm btn-outline" style="margin-left: 4px; color: #a78bfa; border-color: rgba(167, 139, 250, 0.45);" onclick="openRemoteDesktopModal('${a.id}', '${safeHostArg}', '${safeOsArg}')" title="${escapeHtml(t('btn_remote_rdp_tip'))}">🖥️</button>
                         <button class="btn btn-sm btn-outline" style="margin-left: 4px; color: #f59e0b; border-color: rgba(245, 158, 11, 0.4);" onclick="openActiveResponseModal('${a.id}', '${safeHostArg}', ${a.is_isolated ? 'true' : 'false'})" title="${t('endpoint_active_response_title')}">🛡️</button>
                         <button class="btn btn-sm btn-outline" style="margin-left: 4px;" onclick="openAssignPolicyModal('${a.agent_uuid}', '${safeHostArg}', '${a.policy_id || ''}')" title="${t('btn_assign_policy')}">📋</button>
                     </td>

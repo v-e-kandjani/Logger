@@ -5,12 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Valtrivo LogSeal - Merkezi Log Yönetimi ve Zaman Damgalama</title>
     <link rel="icon" type="image/svg+xml" href="/static/images/favicon.svg">
-    <link rel="stylesheet" href="/static/css/tokens.css?v=1.14.2">
-    <link rel="stylesheet" href="/static/css/theme.css?v=1.14.2">
-    <link rel="stylesheet" href="/static/css/dashboard.css?v=1.14.2">
-    <link rel="stylesheet" href="/static/css/components.css?v=1.14.2">
-    <link rel="stylesheet" href="/static/css/endpoint.css?v=1.14.2">
-    <link rel="stylesheet" href="/static/css/reports.css?v=1.14.2">
+    <link rel="stylesheet" href="/static/css/tokens.css?v=1.14.3">
+    <link rel="stylesheet" href="/static/css/theme.css?v=1.14.3">
+    <link rel="stylesheet" href="/static/css/dashboard.css?v=1.14.3">
+    <link rel="stylesheet" href="/static/css/components.css?v=1.14.3">
+    <link rel="stylesheet" href="/static/css/endpoint.css?v=1.14.3">
+    <link rel="stylesheet" href="/static/css/reports.css?v=1.14.3">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
@@ -25,7 +25,7 @@
                     <img id="sidebar-brand-logo" src="/static/images/logo.svg" width="34" height="34" alt="Valtrivo LogSeal" style="display: block;">
                 </div>
                 <div class="brand-text">
-                    <h2>Valtrivo LogSeal <span class="badge badge-secondary" id="brand-version" style="font-size: 10px; font-weight: 600; vertical-align: middle;">v1.14.2</span></h2>
+                    <h2>Valtrivo LogSeal <span class="badge badge-secondary" id="brand-version" style="font-size: 10px; font-weight: 600; vertical-align: middle;">v1.14.3</span></h2>
                     <span style="font-size: 11px; color: var(--text-muted); display: block; margin-top: 2px;" data-i18n="app_subtitle">Merkezi Log Yönetimi ve Zaman Damgalama</span>
                     <span style="font-size: 10px; color: var(--accent); display: block; font-style: italic; margin-top: 2px;" data-i18n="app_tagline">“Her kayıt, zamanıyla kanıt.”</span>
                 </div>
@@ -4516,7 +4516,7 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
                 <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); margin-bottom: 20px;">
                     <div class="stat-card">
                         <div class="stat-header" data-i18n="upd_stat_installed_ver">Installed Version</div>
-                        <div class="stat-value" id="upd-current-version" style="font-size: 1.5rem;">v1.14.2</div>
+                        <div class="stat-value" id="upd-current-version" style="font-size: 1.5rem;">v1.14.3</div>
                         <div class="stat-sub">Valtrivo LogSeal Platform</div>
                     </div>
                     <div class="stat-card">
@@ -7518,6 +7518,125 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
         </div>
     </div>
 
+    <!-- MODAL: Dual-Mode Remote RDP & SSH Launcher (HTML5 guacd + Native .rdp TCP Proxy) -->
+    <div class="modal-backdrop" id="modal-remote-rdp-launcher" style="display: none;">
+        <div class="modal" style="max-width: 680px; width: 95%;">
+            <div class="modal-header">
+                <div>
+                    <h3 style="margin: 0; font-size: 1.08rem;" data-i18n="rdp_launcher_title">🖥️ Uzaktan RDP &amp; SSH Bağlantısı (Ajan Proxy)</h3>
+                    <div style="font-size: 0.78rem; color: var(--text-muted); margin-top: 2px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+                        <span id="rdp-launcher-host" style="font-weight: 600; color: var(--text-primary);">-</span>
+                        <span id="rdp-guacd-status-badge" class="badge badge-info">...</span>
+                    </div>
+                </div>
+                <button class="btn-close" onclick="closeRemoteDesktopModal()">&times;</button>
+            </div>
+            <div class="modal-body" style="padding: 16px;">
+                <div style="display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap;">
+                    <button class="btn btn-sm btn-primary" id="rdp-tab-html5" onclick="switchRemoteDesktopTab('html5')" data-i18n="rdp_tab_html5">🌐 Tarayıcı İçi HTML5 (guacd)</button>
+                    <button class="btn btn-sm btn-outline" id="rdp-tab-native-rdp" onclick="switchRemoteDesktopTab('native-rdp')" data-i18n="rdp_tab_native_rdp">🪟 Yerel RDP (.rdp Dosyası)</button>
+                    <button class="btn btn-sm btn-outline" id="rdp-tab-native-ssh" onclick="switchRemoteDesktopTab('native-ssh')" data-i18n="rdp_tab_native_ssh">🔐 Yerel SSH Proxy</button>
+                </div>
+
+                <!-- Mode B: HTML5 RDP / SSH via guacd -->
+                <div id="rdp-pane-html5">
+                    <p style="font-size: 12px; color: var(--text-muted); margin: 0 0 12px 0;" data-i18n="rdp_html5_desc">Gelen port açmadan doğrudan tarayıcı içinden şifreli RDP veya SSH oturumu açar. Kimlik bilgileri yalnızca bellekte tek seferlik kullanılır, veritabanına kaydedilmez.</p>
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin-bottom: 14px;">
+                        <div>
+                            <label style="font-size: 11px; color: var(--text-muted); display: block; margin-bottom: 4px;" data-i18n="remote_th_protocol">Protokol</label>
+                            <select id="rdp-html5-proto" class="form-control" style="font-size: 12px;">
+                                <option value="rdp">RDP (Port 3389)</option>
+                                <option value="ssh">SSH (Port 22)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label style="font-size: 11px; color: var(--text-muted); display: block; margin-bottom: 4px;" data-i18n="rdp_lbl_resolution">Çözünürlük</label>
+                            <select id="rdp-html5-res" class="form-control" style="font-size: 12px;">
+                                <option value="1280x800" selected>1280 × 800</option>
+                                <option value="1440x900">1440 × 900</option>
+                                <option value="1920x1080">1920 × 1080 (Full HD)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label style="font-size: 11px; color: var(--text-muted); display: block; margin-bottom: 4px;" data-i18n="rdp_lbl_security">RDP Güvenlik Modu</label>
+                            <select id="rdp-html5-security" class="form-control" style="font-size: 12px;">
+                                <option value="any" selected>Auto (Any)</option>
+                                <option value="nla">NLA</option>
+                                <option value="tls">TLS</option>
+                                <option value="rdp">Standard RDP</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label style="font-size: 11px; color: var(--text-muted); display: block; margin-bottom: 4px;" data-i18n="rdp_lbl_username">Kullanıcı Adı</label>
+                            <input type="text" id="rdp-html5-user" class="form-control" style="font-size: 12px;" placeholder="Administrator / root">
+                        </div>
+                        <div>
+                            <label style="font-size: 11px; color: var(--text-muted); display: block; margin-bottom: 4px;" data-i18n="rdp_lbl_password">Parola</label>
+                            <input type="password" id="rdp-html5-pass" class="form-control" style="font-size: 12px;" autocomplete="off" placeholder="••••••••">
+                        </div>
+                        <div>
+                            <label style="font-size: 11px; color: var(--text-muted); display: block; margin-bottom: 4px;" data-i18n="rdp_lbl_domain">Etki Alanı (Domain - Opsiyonel)</label>
+                            <input type="text" id="rdp-html5-domain" class="form-control" style="font-size: 12px;" placeholder="CORP">
+                        </div>
+                    </div>
+                    <button class="btn btn-primary" id="btn-start-html5-rdp" onclick="launchHTML5RemoteDesktop()" style="font-weight: 700;">
+                        <i class="fas fa-desktop"></i> <span data-i18n="rdp_btn_launch_html5">Tarayıcıda RDP / SSH Başlat</span>
+                    </button>
+                </div>
+
+                <!-- Mode A1: Native .rdp TCP Proxy -->
+                <div id="rdp-pane-native-rdp" style="display: none;">
+                    <p style="font-size: 12px; color: var(--text-muted); margin: 0 0 12px 0;" data-i18n="rdp_native_desc">Yalnızca sizin IP adresinize kilitli tek kullanımlık bir TCP proxy portu açar ve Microsoft Remote Desktop / Remmina için hazır .rdp dosyası indirir.</p>
+                    <div style="display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 12px;">
+                        <div style="flex: 1; min-width: 200px;">
+                            <label style="font-size: 11px; color: var(--text-muted); display: block; margin-bottom: 4px;" data-i18n="rdp_lbl_username_opt">Kullanıcı Adı (Opsiyonel)</label>
+                            <input type="text" id="rdp-native-user" class="form-control" style="font-size: 12px;" placeholder="Administrator">
+                        </div>
+                        <button class="btn btn-primary" id="btn-start-native-rdp" onclick="startNativeRDPProxy()" style="font-weight: 700;">
+                            <i class="fas fa-file-download"></i> <span data-i18n="rdp_btn_create_native">Proxy Aç &amp; .rdp İndir</span>
+                        </button>
+                    </div>
+                    <div id="rdp-native-result" style="display: none; background: rgba(16,185,129,0.1); border: 1px solid rgba(16,185,129,0.35); border-radius: 8px; padding: 12px;"></div>
+                </div>
+
+                <!-- Mode A2: Native SSH TCP Proxy -->
+                <div id="rdp-pane-native-ssh" style="display: none;">
+                    <p style="font-size: 12px; color: var(--text-muted); margin: 0 0 12px 0;" data-i18n="ssh_native_desc">Yalnızca sizin IP adresinize kilitli tek kullanımlık SSH proxy portu açar; kendi terminalinizden standart ssh istemcisiyle bağlanabilirsiniz.</p>
+                    <div style="display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 12px;">
+                        <div style="flex: 1; min-width: 200px;">
+                            <label style="font-size: 11px; color: var(--text-muted); display: block; margin-bottom: 4px;" data-i18n="rdp_lbl_username">Kullanıcı Adı</label>
+                            <input type="text" id="ssh-native-user" class="form-control" style="font-size: 12px;" value="root">
+                        </div>
+                        <button class="btn btn-primary" id="btn-start-native-ssh" onclick="startNativeSSHProxy()" style="font-weight: 700;">
+                            <i class="fas fa-terminal"></i> <span data-i18n="ssh_btn_create_native">SSH Proxy Tüneli Aç</span>
+                        </button>
+                    </div>
+                    <div id="ssh-native-result" style="display: none; background: rgba(16,185,129,0.1); border: 1px solid rgba(16,185,129,0.35); border-radius: 8px; padding: 12px;"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL: Full-Screen HTML5 RDP/SSH Canvas Viewer (Apache Guacamole) -->
+    <div class="modal-backdrop" id="modal-remote-html5-viewer" style="display: none;">
+        <div class="modal" id="remote-html5-dialog" style="max-width: 96vw; width: 96vw; max-height: 94vh; display: flex; flex-direction: column; background: #070b14;">
+            <div class="modal-header" style="padding: 10px 14px; border-bottom: 1px solid #1e293b;">
+                <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                    <strong id="remote-html5-host" style="font-size: 0.98rem;">-</strong>
+                    <span id="remote-html5-status" class="badge badge-info">Connecting...</span>
+                </div>
+                <div style="display: flex; align-items: center; gap: 6px;">
+                    <button class="btn btn-sm btn-outline" onclick="sendHTML5CtrlAltDel()">Ctrl+Alt+Del</button>
+                    <button class="btn btn-sm btn-outline" onclick="toggleHTML5Fullscreen()" title="Fullscreen">⛶</button>
+                    <button class="btn btn-sm btn-danger" onclick="closeHTML5ViewerModal()" data-i18n="remote_shell_btn_disconnect">Bağlantıyı Kes</button>
+                </div>
+            </div>
+            <div class="modal-body" style="padding: 8px; flex: 1; display: flex; align-items: center; justify-content: center; overflow: auto; background: #030712;">
+                <canvas id="remote-html5-canvas" tabindex="0" width="1280" height="800" style="max-width: 100%; max-height: 82vh; border: 1px solid #1e293b; border-radius: 4px; outline: none; cursor: default;"></canvas>
+            </div>
+        </div>
+    </div>
+
     <!-- MODAL: Interactive Remote Shell (Outbound Agent Reverse Proxy Tunnel) -->
     <div class="modal-backdrop" id="modal-remote-shell" style="display: none;">
         <div class="modal" id="remote-shell-dialog" style="max-width: 1020px; width: 95%; max-height: 88vh; display: flex; flex-direction: column;">
@@ -8758,9 +8877,10 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
         </div>
     </div>
 
-    <script src="/static/js/marked.min.js?v=1.14.2"></script>
-    <script src="/static/js/translations.js?v=1.14.2"></script>
-    <script src="/static/js/remote-terminal.js?v=1.14.2"></script>
-    <script src="/static/js/app.js?v=1.14.2"></script>
+    <script src="/static/js/marked.min.js?v=1.14.3"></script>
+    <script src="/static/js/translations.js?v=1.14.3"></script>
+    <script src="/static/js/remote-terminal.js?v=1.14.3"></script>
+    <script src="/static/js/remote-rdp.js?v=1.14.3"></script>
+    <script src="/static/js/app.js?v=1.14.3"></script>
 </body>
 </html>

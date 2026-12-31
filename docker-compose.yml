@@ -63,6 +63,15 @@ services:
       timeout: 3s
       retries: 5
 
+  # Internal-only Apache Guacamole daemon for In-Browser HTML5 RDP & SSH via outbound agent tunnels
+  guacd:
+    image: guacamole/guacd:1.5.5
+    container_name: syslog-guacd
+    environment:
+      - GUACD_LOG_LEVEL=info
+    restart: unless-stopped
+    stop_grace_period: 15s
+
   syslog-app:
     build:
       context: .
@@ -84,6 +93,7 @@ services:
       - "${SYSLOG_UDP_PORT:-514}:514/udp"
       - "${SYSLOG_ALT_TCP_PORT:-5514}:5514/tcp"
       - "${SYSLOG_ALT_UDP_PORT:-5514}:5514/udp"
+      - "${REMOTE_PROXY_PORT_MIN:-20000}-${REMOTE_PROXY_PORT_MAX:-20050}:20000-20050"
     environment:
       - CLICKHOUSE_HOST=${CLICKHOUSE_HOST:-clickhouse}
       - CLICKHOUSE_PORT=${CLICKHOUSE_PORT:-9000}
@@ -102,6 +112,10 @@ services:
       - ARCHIVE_PATH=/opt/syslog-platform/archive
       - TIMESTAMP_PROVIDER=${TIMESTAMP_PROVIDER:-mock}
       - SEED_DEMO_DEVICES=${SEED_DEMO_DEVICES:-false}
+      - GUACD_ADDR=${GUACD_ADDR:-guacd:4822}
+      - GUACD_BRIDGE_HOST=${GUACD_BRIDGE_HOST:-syslog-app}
+      - REMOTE_PROXY_PORT_MIN=${REMOTE_PROXY_PORT_MIN:-20000}
+      - REMOTE_PROXY_PORT_MAX=${REMOTE_PROXY_PORT_MAX:-20050}
     volumes:
       - syslog_archives:/opt/syslog-platform/archive
       - syslog_support_bundles:/opt/syslog-platform/data/support_bundles
