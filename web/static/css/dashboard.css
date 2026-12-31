@@ -509,21 +509,22 @@ body, body.dark-theme, body.light-theme {
 }
 
 .nav-svg {
-    width: 18px;
-    height: 18px;
-    stroke-width: 2;
+    width: 16px;
+    height: 16px;
+    stroke-width: 1.75;
     flex-shrink: 0;
-    transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1), stroke 0.2s ease, filter 0.2s ease;
+    opacity: 0.78;
+    transition: opacity 0.15s ease, stroke 0.15s ease;
 }
 
 .nav-item:hover .nav-svg {
-    stroke: #38bdf8;
-    transform: scale(1.12);
+    stroke: var(--text-main);
+    opacity: 1;
 }
 
 .nav-item.active .nav-svg {
     stroke: var(--primary);
-    filter: drop-shadow(0 0 6px rgba(59, 130, 246, 0.4));
+    opacity: 1;
 }
 
 .menu-chevron {
@@ -588,10 +589,16 @@ body, body.dark-theme, body.light-theme {
 }
 
 .sub-nav-svg {
-    width: 14px;
-    height: 14px;
-    stroke-width: 2;
+    width: 13px;
+    height: 13px;
+    stroke-width: 1.75;
+    opacity: 0.72;
     flex-shrink: 0;
+}
+
+.nav-subitem:hover .sub-nav-svg,
+.nav-subitem.active .sub-nav-svg {
+    opacity: 1;
 }
 
 /* Settings Subnav Header Bar */

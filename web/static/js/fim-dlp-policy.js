@@ -140,10 +140,10 @@
         const titleEl = document.getElementById('mod-policy-modal-title');
         const subEl = document.getElementById('mod-policy-modal-sub');
         if (activeModule === 'fim') {
-            if (titleEl) titleEl.textContent = t('fim_policy_modal_title', '📁 FIM Integrity Policy & Group Assignment');
+            if (titleEl) titleEl.textContent = t('fim_policy_modal_title', 'FIM Integrity Policy & Group Assignment');
             if (subEl) subEl.textContent = t('fim_policy_modal_sub', 'Configure monitored files, exclusions, registry keys, and apply to specific endpoints or endpoint groups');
         } else {
-            if (titleEl) titleEl.textContent = t('dlp_policy_modal_title', '🛡️ USB & Peripheral DLP Policy & Group Assignment');
+            if (titleEl) titleEl.textContent = t('dlp_policy_modal_title', 'USB & Peripheral DLP Policy & Group Assignment');
             if (subEl) subEl.textContent = t('dlp_policy_modal_sub', 'Configure USB storage blocking, read-only enforcement, whitelist rules, and apply to endpoints or groups');
         }
 

@@ -176,8 +176,8 @@
         const titleEl = document.getElementById('pam-modal-title');
         if (titleEl) {
             titleEl.textContent = existing
-                ? t('pam_modal_edit_title', '🔑 Edit Vault Credential')
-                : t('pam_modal_new_title', '🔑 Add Encrypted Credential (Light PAM)');
+                ? t('pam_modal_edit_title', 'Edit Vault Credential')
+                : t('pam_modal_new_title', 'Add Encrypted Credential (Light PAM)');
         }
         modal.style.display = 'flex';
     }
@@ -282,7 +282,7 @@
                 if (typeof window.showToast === 'function') window.showToast('✓ Password copied (audit logged)', 'success');
                 return;
             }
-            document.getElementById('pam-reveal-title').textContent = `🔓 ${data.name || 'Credential'}`;
+            document.getElementById('pam-reveal-title').textContent = `${data.name || 'Credential'}`;
             document.getElementById('pam-reveal-user').value = data.domain ? `${data.domain}\\${data.username}` : (data.username || '');
             document.getElementById('pam-reveal-pass').value = data.password || '';
             modal.style.display = 'flex';
