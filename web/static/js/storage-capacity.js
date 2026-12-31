@@ -93,6 +93,106 @@
         });
         if (tab === 'planner') {
             recalcStorageWhatIf();
+        } else if (tab === 'pg') {
+            window.loadStorageArtifactFiles();
+        }
+    };
+
+    window.loadStorageArtifactFiles = async function () {
+        const cat = document.getElementById('cap-files-category-filter')?.value || 'all';
+        const tbody = document.getElementById('cap-files-body');
+        try {
+            const res = await fetch('/api/v1/system/storage/files?category=' + encodeURIComponent(cat));
+            if (!res.ok) return;
+            const data = await res.json();
+            const files = data.files || [];
+            const sumEl = document.getElementById('cap-files-summary');
+            if (sumEl) {
+                sumEl.textContent = `${files.length} ${tr('cap_files_unit', 'dosya')} • ${fmtBytes(data.total_bytes || 0)}`;
+            }
+            if (!tbody) return;
+            if (!files.length) {
+                tbody.innerHTML = `<tr><td colspan="5" class="text-center text-muted">${tr('cap_no_files', 'Kayıtlı dışa aktarma, TAR veya arşiv dosyası yok')}</td></tr>`;
+                return;
+            }
+            const catLabels = {
+                custom_export: { lbl: tr('cap_cat_custom_export', 'Özel Dışa Aktarma'), cls: 'badge-warning' },
+                support_tar: { lbl: tr('cap_cat_support_tar', 'Destek TAR.GZ'), cls: 'badge-info' },
+                custom_report: { lbl: tr('cap_cat_custom_report', 'Özel Rapor'), cls: 'badge-primary' },
+                archive_5651: { lbl: tr('cap_cat_archive_5651', '5651 Arşiv'), cls: 'badge-success' }
+            };
+            tbody.innerHTML = files.map(f => {
+                const cInfo = catLabels[f.category] || { lbl: f.category, cls: 'badge-outline' };
+                const createdStr = f.created_at ? new Date(f.created_at).toLocaleString() : '-';
+                let expiryHtml = '<span class="text-muted">-</span>';
+                if (f.auto_delete_at) {
+                    const hrs = Number(f.expires_in_hours || 0);
+                    const d = Math.floor(hrs / 24);
+                    const h = Math.round(hrs % 24);
+                    expiryHtml = hrs <= 0
+                        ? `<span class="badge badge-danger">${tr('cap_expired_soon', 'Silinmek üzere')}</span>`
+                        : `<span class="badge badge-outline">${d}${tr('cap_day_short', 'g')} ${h}h</span>`;
+                }
+                return `
+                    <tr>
+                        <td class="mono-code" style="max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${esc(f.relative_path)}">${esc(f.name)}</td>
+                        <td><span class="badge ${cInfo.cls}">${esc(cInfo.lbl)}</span></td>
+                        <td><strong>${fmtBytes(f.size_bytes)}</strong></td>
+                        <td style="font-size:11px; color:var(--text-muted);">${esc(createdStr)}</td>
+                        <td style="white-space:nowrap;">
+                            ${expiryHtml}
+                            <button type="button" class="btn btn-sm btn-danger" style="margin-left:6px; padding:2px 8px; font-size:11px;" onclick="deleteStoredArtifactFile('${esc(f.file_key)}', '${esc(f.name)}')">${tr('btn_delete', 'Sil')}</button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        } catch (e) {
+            console.error('Failed loading stored artifact files:', e);
+        }
+    };
+
+    window.deleteStoredArtifactFile = async function (fileKey, displayName) {
+        const msg = `${tr('cap_confirm_del_file', 'Bu dosya diskten kalıcı olarak silinsin mi?')} (${displayName})`;
+        if (!confirm(msg)) return;
+        try {
+            const res = await fetch('/api/v1/system/storage/files/delete', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ file_key: fileKey })
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+            const okMsg = `${tr('cap_deleted_freed', 'Silindi, kazanılan alan')}: ${fmtBytes(data.freed_bytes || 0)}`;
+            if (typeof showToast === 'function') showToast(okMsg, 'success');
+            await window.loadStorageArtifactFiles();
+            await window.loadStorageCapacityPlanner();
+        } catch (e) {
+            if (typeof showToast === 'function') showToast(e.message, 'error');
+            else alert(e.message);
+        }
+    };
+
+    window.purgeStorageArtifacts = async function (action) {
+        const confirmMap = {
+            purge_custom_exports: tr('cap_confirm_purge_exports', 'Tüm özel dışa aktarma dosyaları (ZIP/JSONL/CSV) diskten silinsin mi? (Resmi 5651 saatlik arşivleri korunur)'),
+            purge_support_tars: tr('cap_confirm_purge_tars', 'Tüm destek/tanılama TAR.GZ paketleri diskten silinsin mi?')
+        };
+        if (!confirm(confirmMap[action] || 'Delete selected files?')) return;
+        try {
+            const res = await fetch('/api/v1/system/storage/files/delete', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action })
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+            const okMsg = `${data.deleted_count || 0} ${tr('cap_files_unit', 'dosya')} ${tr('cap_deleted_freed', 'silindi, kazanılan alan')}: ${fmtBytes(data.freed_bytes || 0)}`;
+            if (typeof showToast === 'function') showToast(okMsg, 'success');
+            await window.loadStorageArtifactFiles();
+            await window.loadStorageCapacityPlanner();
+        } catch (e) {
+            if (typeof showToast === 'function') showToast(e.message, 'error');
+            else alert(e.message);
         }
     };
 
@@ -129,6 +229,22 @@
         setTxt('cap-leg-fifo', fmtBytes(disk.fifo_reserve_bytes));
 
         // 2. Exact Capacity KPIs
+        const isTR = lang() === 'tr';
+        const cov = data.log_coverage_5651 || {};
+        if (cov.has_logs) {
+            const dayWord = isTR ? 'Gün' : 'Days';
+            setTxt('cap-kpi-5651-days', `${cov.active_days || cov.span_days || 0} ${dayWord}`);
+            const fmtDate = (iso) => iso ? new Date(iso).toISOString().slice(0, 10) : '';
+            const rangeText = (cov.earliest_at && cov.latest_at)
+                ? `${fmtDate(cov.earliest_at)} → ${fmtDate(cov.latest_at)}`
+                : '';
+            const sealedText = `${cov.sealed_archive_count || 0} ${tr('cap_sealed_arch_short', 'mühürlü arşiv')}`;
+            setTxt('cap-kpi-5651-sub', rangeText ? `${rangeText} • ${sealedText}` : sealedText);
+        } else {
+            setTxt('cap-kpi-5651-days', `0 ${isTR ? 'Gün' : 'Days'}`);
+            setTxt('cap-kpi-5651-sub', tr('cap_no_data', 'Henüz veri yok'));
+        }
+
         setTxt('cap-kpi-max-events', fmtCount(fc.total_event_capacity));
         setTxt('cap-kpi-rem-events', `${tr('cap_remaining_prefix', 'Kalan')}: ${fmtCount(fc.remaining_event_capacity)}`);
         setTxt('cap-kpi-bytes-event', `${fc.compressed_bytes_per_event || 0} B`);
@@ -136,7 +252,6 @@
         setTxt('cap-kpi-daily-growth', fmtBytes(fc.daily_compressed_bytes) + '/' + tr('cap_day_short', 'gün'));
         setTxt('cap-kpi-monthly-growth', `${fmtBytes(fc.monthly_compressed_bytes)}/${tr('cap_mo_short', 'ay')} • ${fmtBytes(fc.yearly_compressed_bytes)}/${tr('cap_yr_short', 'yıl')}`);
 
-        const isTR = lang() === 'tr';
         setTxt('cap-kpi-runway', isTR ? (fc.runway_label_tr || fc.runway_label || '-') : (fc.runway_label || '-'));
         setTxt('cap-kpi-runway-sub', isTR ? (fc.runway_sub_label_tr || fc.runway_sub_label || '') : (fc.runway_sub_label || ''));
 
@@ -232,6 +347,12 @@
         setTxt('cap-arch-dir', arch.directory || '-');
         setTxt('cap-arch-files', `${arch.file_count || 0} (${arch.timestamp_files || 0} .zd)`);
         setTxt('cap-arch-size', fmtBytes(arch.total_bytes));
+        setTxt('cap-arch-custom-size', `${arch.custom_export_count || 0} (${fmtBytes(arch.custom_export_bytes)})`);
+        setTxt('cap-arch-tar-size', `${arch.support_tar_count || 0} (${fmtBytes(arch.support_tar_bytes)})`);
+        setTxt('cap-arch-5651-days', `${cov.active_days || 0} ${isTR ? 'gün log' : 'log days'} • ${cov.sealed_archive_days || 0} ${isTR ? 'gün mühürlü' : 'sealed days'}`);
+        if (activeCapTab === 'pg') {
+            window.loadStorageArtifactFiles();
+        }
 
         // 6. Seed What-If Calculator defaults from live telemetry (once)
         const epsIn = document.getElementById('cap-sim-eps');

@@ -264,6 +264,11 @@ curl -O -J "http://localhost:8080/api/v1/archives/download?id=<ARCHIVE_ID>&type=
 - 🌐 [**Network Architecture & Port Specifications**](docs/PORT_SPECIFICATIONS.md) — Complete port matrix, database loopback isolation (PostgreSQL 5432 & ClickHouse 8123/9000), edge proxy daemon WAN egress, and firewall setup.
 - 🚀 [**Upgrade & Zero-Data-Loss Maintenance Guide**](UPGRADE.md) — 1-click web upgrades, automated pre-upgrade database snapshots, and rollback instructions.
 
+- **v1.16.5** (5651 Available Log Days, TAR/Custom Export Disk Cleanup & 4-Day Auto-Delete for Custom Reports):
+  - Added live **Available 5651 Log Days** telemetry (`GetLogCoverage5651` in ClickHouse + `GetArchiveCoverage5651` in PostgreSQL) displayed as a KPI card with exact date span (`earliest -> latest`) and sealed 5651 archive day counts.
+  - Added Root Super Admin file cleanup endpoints (`GET /api/v1/system/storage/files`, `POST /api/v1/system/storage/files/delete`) with strict path-traversal protection and an interactive UI file manager to delete individual or bulk `.tar.gz` support bundles, custom exports (`.zip`/`.jsonl.gz`/`.csv`), or archives to immediately reclaim disk space.
+  - Added automatic **4-day (96h) retention deletion** for built custom exports and custom reports (running on startup, hourly background hygiene loop, and manual storage optimize), while preserving official hourly 5651 legal archives.
+
 - **v1.16.4** (Milestone 5 — Security Regression Tests, Lean Cleanup & Plan Closeout):
   - Added `-race` regression test suites covering root-only license & storage-optimize RBAC, HTTP `402` module gating across all 13 licensed module groups, cross-tenant remote session isolation, PAM port/session policies, Guacamole peer IP filtering, platform `MaxEPS` license enforcement, and storage capacity forecast/optimization hint math.
   - Removed dead `MachineID` / `.install_id` scaffolding across `internal/license`, `internal/api/license_routes.go`, `cmd/logseal-license-studio`, and `cmd/logseal-keygen` (`-75 lines`).

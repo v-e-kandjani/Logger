@@ -5,12 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Valtrivo LogSeal - Merkezi Log Yönetimi ve Zaman Damgalama</title>
     <link rel="icon" type="image/svg+xml" href="/static/images/favicon.svg">
-    <link rel="stylesheet" href="/static/css/tokens.css?v=1.16.4">
-    <link rel="stylesheet" href="/static/css/theme.css?v=1.16.4">
-    <link rel="stylesheet" href="/static/css/dashboard.css?v=1.16.4">
-    <link rel="stylesheet" href="/static/css/components.css?v=1.16.4">
-    <link rel="stylesheet" href="/static/css/endpoint.css?v=1.16.4">
-    <link rel="stylesheet" href="/static/css/reports.css?v=1.16.4">
+    <link rel="stylesheet" href="/static/css/tokens.css?v=1.16.5">
+    <link rel="stylesheet" href="/static/css/theme.css?v=1.16.5">
+    <link rel="stylesheet" href="/static/css/dashboard.css?v=1.16.5">
+    <link rel="stylesheet" href="/static/css/components.css?v=1.16.5">
+    <link rel="stylesheet" href="/static/css/endpoint.css?v=1.16.5">
+    <link rel="stylesheet" href="/static/css/reports.css?v=1.16.5">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
@@ -25,7 +25,7 @@
                     <img id="sidebar-brand-logo" src="/static/images/logo.svg" width="34" height="34" alt="Valtrivo LogSeal" style="display: block;">
                 </div>
                 <div class="brand-text">
-                    <h2>Valtrivo LogSeal <span class="badge badge-secondary" id="brand-version" style="font-size: 10px; font-weight: 600; vertical-align: middle;">v1.16.4</span></h2>
+                    <h2>Valtrivo LogSeal <span class="badge badge-secondary" id="brand-version" style="font-size: 10px; font-weight: 600; vertical-align: middle;">v1.16.5</span></h2>
                     <span style="font-size: 11px; color: var(--text-muted); display: block; margin-top: 2px;" data-i18n="app_subtitle">Merkezi Log Yönetimi ve Zaman Damgalama</span>
                     <span style="font-size: 10px; color: var(--accent); display: block; font-style: italic; margin-top: 2px;" data-i18n="app_tagline">“Her kayıt, zamanıyla kanıt.”</span>
                 </div>
@@ -718,6 +718,11 @@
                                 <!-- Exact Capacity KPIs -->
                                 <div class="storage-metric-grid" style="grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); margin-bottom: 14px;">
                                     <div class="storage-metric-box">
+                                        <div class="storage-metric-label" data-i18n="cap_kpi_5651_days">Mevcut 5651 Log Süresi</div>
+                                        <div class="storage-metric-val text-green" id="cap-kpi-5651-days">-</div>
+                                        <div style="font-size: 11px; color: var(--text-muted);" id="cap-kpi-5651-sub">-</div>
+                                    </div>
+                                    <div class="storage-metric-box">
                                         <div class="storage-metric-label" data-i18n="cap_kpi_max_events">Toplam Olay Kapasitesi</div>
                                         <div class="storage-metric-val text-cyan" id="cap-kpi-max-events">-</div>
                                         <div style="font-size: 11px; color: var(--text-muted);" id="cap-kpi-rem-events">-</div>
@@ -784,7 +789,48 @@
                                             <div style="font-weight: 600; margin-bottom: 8px;" data-i18n="cap_leg_arch_lbl">5651 Arşivler</div>
                                             <div style="display:flex; justify-content:space-between; margin-bottom:6px;"><span class="text-muted">Directory</span><span class="mono-code" id="cap-arch-dir">-</span></div>
                                             <div style="display:flex; justify-content:space-between; margin-bottom:6px;"><span class="text-muted">Files</span><strong id="cap-arch-files">0</strong></div>
-                                            <div style="display:flex; justify-content:space-between;"><span class="text-muted">Total Disk</span><strong id="cap-arch-size">0 B</strong></div>
+                                            <div style="display:flex; justify-content:space-between; margin-bottom:6px;"><span class="text-muted">Total Disk</span><strong id="cap-arch-size">0 B</strong></div>
+                                            <div style="display:flex; justify-content:space-between; margin-bottom:6px;"><span class="text-muted" data-i18n="cap_cat_custom_export">Özel Dışa Aktarma</span><strong id="cap-arch-custom-size">0 (0 B)</strong></div>
+                                            <div style="display:flex; justify-content:space-between; margin-bottom:6px;"><span class="text-muted" data-i18n="cap_cat_support_tar">Destek TAR.GZ</span><strong id="cap-arch-tar-size">0 (0 B)</strong></div>
+                                            <div style="display:flex; justify-content:space-between; margin-bottom:6px;"><span class="text-muted" data-i18n="cap_kpi_5651_days">Mevcut 5651 Log Süresi</span><strong id="cap-arch-5651-days">-</strong></div>
+                                            <div style="margin-top:8px; padding-top:8px; border-top:1px solid var(--border-color); font-size:11px; color:var(--text-muted);" data-i18n="cap_files_auto_del_note">Özel dışa aktarmalar ve oluşturulan raporlar 4 gün sonra otomatik silinir.</div>
+                                        </div>
+                                    </div>
+
+                                    <!-- Removable TAR Bundles, Custom Exports & Archives Manager -->
+                                    <div style="margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-color);">
+                                        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;">
+                                            <div>
+                                                <strong style="font-size: 12.5px;" data-i18n="cap_files_title">Kayıtlı TAR, Özel Dışa Aktarma &amp; Arşiv Dosyaları (Alan Boşaltma)</strong>
+                                                <span id="cap-files-summary" style="font-size: 11px; color: var(--text-muted); margin-left: 8px;">0 dosya • 0 B</span>
+                                            </div>
+                                            <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
+                                                <select class="input" id="cap-files-category-filter" onchange="loadStorageArtifactFiles()" style="font-size: 11.5px; padding: 4px 8px;">
+                                                    <option value="all" data-i18n="cap_cat_all">Tüm Kategoriler</option>
+                                                    <option value="custom_export" data-i18n="cap_cat_custom_export">Özel Dışa Aktarma</option>
+                                                    <option value="support_tar" data-i18n="cap_cat_support_tar">Destek TAR.GZ</option>
+                                                    <option value="custom_report" data-i18n="cap_cat_custom_report">Özel Rapor</option>
+                                                    <option value="archive_5651" data-i18n="cap_cat_archive_5651">5651 Arşiv</option>
+                                                </select>
+                                                <button type="button" class="btn btn-sm btn-outline" onclick="purgeStorageArtifacts('purge_custom_exports')" data-i18n="cap_btn_purge_exports">Tüm Özel Dışa Aktarmaları Sil</button>
+                                                <button type="button" class="btn btn-sm btn-outline" onclick="purgeStorageArtifacts('purge_support_tars')" data-i18n="cap_btn_purge_tars">Tüm Destek TAR.GZ Dosyalarını Sil</button>
+                                            </div>
+                                        </div>
+                                        <div class="table-container" style="max-height: 240px; overflow-y: auto;">
+                                            <table class="data-table" style="font-size: 12px;">
+                                                <thead>
+                                                    <tr>
+                                                        <th>File</th>
+                                                        <th>Type</th>
+                                                        <th>Size</th>
+                                                        <th>Created</th>
+                                                        <th>Auto-Delete / Action</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody id="cap-files-body">
+                                                    <tr><td colspan="5" class="text-center text-muted">Loading...</td></tr>
+                                                </tbody>
+                                            </table>
                                         </div>
                                     </div>
                                 </div>
@@ -4997,7 +5043,7 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
                 <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); margin-bottom: 20px;">
                     <div class="stat-card">
                         <div class="stat-header" data-i18n="upd_stat_installed_ver">Installed Version</div>
-                        <div class="stat-value" id="upd-current-version" style="font-size: 1.5rem;">v1.16.4</div>
+                        <div class="stat-value" id="upd-current-version" style="font-size: 1.5rem;">v1.16.5</div>
                         <div class="stat-sub">Valtrivo LogSeal Platform</div>
                     </div>
                     <div class="stat-card">
@@ -9861,14 +9907,14 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
         </div>
     </div>
 
-    <script src="/static/js/marked.min.js?v=1.16.4"></script>
-    <script src="/static/js/translations.js?v=1.16.4"></script>
-    <script src="/static/js/remote-terminal.js?v=1.16.4"></script>
-    <script src="/static/js/remote-rdp.js?v=1.16.4"></script>
-    <script src="/static/js/fim-dlp-policy.js?v=1.16.4"></script>
-    <script src="/static/js/pam-vault.js?v=1.16.4"></script>
-    <script src="/static/js/app.js?v=1.16.4"></script>
-    <script src="/static/js/license.js?v=1.16.4"></script>
-    <script src="/static/js/storage-capacity.js?v=1.16.4"></script>
+    <script src="/static/js/marked.min.js?v=1.16.5"></script>
+    <script src="/static/js/translations.js?v=1.16.5"></script>
+    <script src="/static/js/remote-terminal.js?v=1.16.5"></script>
+    <script src="/static/js/remote-rdp.js?v=1.16.5"></script>
+    <script src="/static/js/fim-dlp-policy.js?v=1.16.5"></script>
+    <script src="/static/js/pam-vault.js?v=1.16.5"></script>
+    <script src="/static/js/app.js?v=1.16.5"></script>
+    <script src="/static/js/license.js?v=1.16.5"></script>
+    <script src="/static/js/storage-capacity.js?v=1.16.5"></script>
 </body>
 </html>

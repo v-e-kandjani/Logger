@@ -13,6 +13,8 @@ import (
 	"github.com/syslog-platform/logger/internal/reporting"
 )
 
+const CustomReportRetention = 4 * 24 * time.Hour
+
 var (
 	reportHistoryMu sync.RWMutex
 	reportHistory   []models.GeneratedReportSummary
@@ -21,10 +23,39 @@ var (
 func logReportHistory(summary models.GeneratedReportSummary) {
 	reportHistoryMu.Lock()
 	defer reportHistoryMu.Unlock()
-	reportHistory = append([]models.GeneratedReportSummary{summary}, reportHistory...)
-	if len(reportHistory) > 50 {
-		reportHistory = reportHistory[:50]
+	cutoff := time.Now().UTC().Add(-CustomReportRetention)
+	kept := make([]models.GeneratedReportSummary, 0, len(reportHistory)+1)
+	kept = append(kept, summary)
+	for _, item := range reportHistory {
+		if item.GeneratedAt.UTC().After(cutoff) {
+			kept = append(kept, item)
+		}
 	}
+	if len(kept) > 50 {
+		kept = kept[:50]
+	}
+	reportHistory = kept
+}
+
+// pruneExpiredReportHistory removes generated custom report summaries older than CustomReportRetention (4 days).
+func pruneExpiredReportHistory(now time.Time) int {
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	cutoff := now.Add(-CustomReportRetention)
+	reportHistoryMu.Lock()
+	defer reportHistoryMu.Unlock()
+	removed := 0
+	kept := make([]models.GeneratedReportSummary, 0, len(reportHistory))
+	for _, item := range reportHistory {
+		if item.GeneratedAt.UTC().Before(cutoff) {
+			removed++
+			continue
+		}
+		kept = append(kept, item)
+	}
+	reportHistory = kept
+	return removed
 }
 
 // Available standard report types
@@ -197,9 +228,10 @@ func (h *Handler) handleReportExport(w http.ResponseWriter, r *http.Request) {
 	logReportHistory(summary)
 }
 
-// handleReportHistory returns list of generated report summaries
+// handleReportHistory returns list of generated report summaries (auto-expiring after 4 days).
 func (h *Handler) handleReportHistory(w http.ResponseWriter, r *http.Request) {
 	scope := h.tenantScope(r)
+	pruneExpiredReportHistory(time.Now().UTC())
 
 	reportHistoryMu.RLock()
 	defer reportHistoryMu.RUnlock()
@@ -216,7 +248,8 @@ func (h *Handler) handleReportHistory(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{
-		"history": filtered,
+		"history":          filtered,
+		"auto_delete_days": 4,
 	})
 }
 

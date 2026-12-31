@@ -393,6 +393,74 @@ func (c *Client) MeasureRollingRate(ctx context.Context, tenant string) RollingR
 	return RollingRateSample{}
 }
 
+// LogCoverage5651 summarizes how many days of 5651 syslog records are currently stored in ClickHouse.
+type LogCoverage5651 struct {
+	EarliestAt *time.Time `json:"earliest_at,omitempty"`
+	LatestAt   *time.Time `json:"latest_at,omitempty"`
+	ActiveDays uint64     `json:"active_days"`
+	SpanDays   int        `json:"span_days"`
+	HasLogs    bool       `json:"has_logs"`
+}
+
+// GetLogCoverage5651 measures earliest/latest timestamps and distinct calendar days of 5651 logs stored.
+func (c *Client) GetLogCoverage5651(ctx context.Context, tenant string) LogCoverage5651 {
+	var cov LogCoverage5651
+	if c == nil || c.conn == nil {
+		return cov
+	}
+
+	var earliest, latest time.Time
+	var activeDays uint64
+	db := c.Database()
+
+	// Fast path via events_1m
+	if tenant != "" && tenant != "all" && tenant != "*" {
+		_ = c.conn.QueryRow(ctx,
+			fmt.Sprintf("SELECT min(minute), max(minute), uniqExact(toDate(minute)) FROM %s.events_1m WHERE tenant = ?", db),
+			tenant,
+		).Scan(&earliest, &latest, &activeDays)
+	} else {
+		_ = c.conn.QueryRow(ctx,
+			fmt.Sprintf("SELECT min(minute), max(minute), uniqExact(toDate(minute)) FROM %s.events_1m", db),
+		).Scan(&earliest, &latest, &activeDays)
+	}
+
+	// Fallback to raw syslog_events if events_1m has no rows yet
+	if activeDays == 0 || earliest.IsZero() {
+		if tenant != "" && tenant != "all" && tenant != "*" {
+			_ = c.conn.QueryRow(ctx,
+				fmt.Sprintf("SELECT min(event_timestamp), max(event_timestamp), uniqExact(toDate(event_timestamp)) FROM %s.syslog_events WHERE tenant = ?", db),
+				tenant,
+			).Scan(&earliest, &latest, &activeDays)
+		} else {
+			_ = c.conn.QueryRow(ctx,
+				fmt.Sprintf("SELECT min(event_timestamp), max(event_timestamp), uniqExact(toDate(event_timestamp)) FROM %s.syslog_events", db),
+			).Scan(&earliest, &latest, &activeDays)
+		}
+	}
+
+	if activeDays == 0 || earliest.IsZero() {
+		return cov
+	}
+
+	cov.HasLogs = true
+	cov.ActiveDays = activeDays
+	eUTC := earliest.UTC()
+	lUTC := latest.UTC()
+	cov.EarliestAt = &eUTC
+	cov.LatestAt = &lUTC
+
+	span := int(math.Ceil(lUTC.Sub(eUTC).Hours() / 24.0))
+	if span < 1 {
+		span = 1
+	}
+	if uint64(span) < activeDays {
+		span = int(activeDays)
+	}
+	cov.SpanDays = span
+	return cov
+}
+
 // GetClickHouseBreakdown queries ClickHouse system tables for exact per-table, per-column,
 // secondary skipping index, and partition storage usage.
 func (c *Client) GetClickHouseBreakdown(ctx context.Context) (

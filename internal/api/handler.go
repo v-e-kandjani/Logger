@@ -279,6 +279,8 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/archives/export-custom/download", h.requireAuth(h.requireModule("compliance_5651", h.handleExportCustomDownload)))
 	mux.HandleFunc("/api/v1/system/storage", h.requireAuth(h.handleStorageStats))
 	mux.HandleFunc("/api/v1/system/storage/capacity", h.requireAuth(h.handleStorageCapacity))
+	mux.HandleFunc("/api/v1/system/storage/files", h.requireAuth(h.handleStorageFilesList))
+	mux.HandleFunc("/api/v1/system/storage/files/delete", h.requireRootSuperAdmin(h.handleStorageFileDelete))
 	mux.HandleFunc("/api/v1/system/storage/optimize", h.requireRootSuperAdmin(h.handleStorageOptimize))
 	mux.HandleFunc("/api/v1/system/storage/prune", h.requireRootSuperAdmin(h.handleStoragePrune))
 	mux.HandleFunc("/api/v1/settings", h.requireWriteRootSuperAdmin(h.handleSettings))

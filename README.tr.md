@@ -253,6 +253,11 @@ Valtrivo LogSeal platformunu en son sürüme güncellemek için iki yöntem mevc
 - 🌐 [**Ağ Mimarisi ve Port Gereksinimleri**](docs/PORT_SPECIFICATIONS.tr.md) — Tam port matrisi, veritabanı loopback izolasyonu (PostgreSQL 5432 & ClickHouse 8123/9000), edge proxy daemon WAN çıkışı ve firewall kurulumu.
 - 🚀 [**Yükseltme ve Sıfır Veri Kaybı Bakım Kılavuzu**](UPGRADE.md) — Tek tıkla web güncellemeleri, otomatik yükseltme öncesi veritabanı anlık görüntüleri ve geri alma yönergeleri.
 
+- **v1.16.5** (Mevcut 5651 Log Gün Sayısı, TAR/Özel Dışa Aktarma Temizliği & Özel Raporlar İçin 4 Gün Otomatik Silme):
+  - ClickHouse ve PostgreSQL'de mevcut **5651 Log Gün Sayısı** (aktif gün, tarih aralığı ve mühürlü 5651 arşiv gün sayısı) Depolama Kapasitesi KPI kartlarına eklendi.
+  - Kök Süper Yöneticilerin disk alanı açmak için tek tek veya toplu olarak destek `.tar.gz` paketlerini, özel dışa aktarmaları (`.zip`/`.jsonl.gz`/`.csv`) ve arşiv dosyalarını silebilmesi için path-traversal korumalı `GET /api/v1/system/storage/files` ve `POST /api/v1/system/storage/files/delete` uç noktaları ile arayüz dosya yöneticisi eklendi.
+  - Oluşturulan özel dışa aktarma ve özel raporların **4 gün (96 saat) sonra otomatik silinmesi** (saatlik arka plan görevi ve başlangıç temizliği) eklendi; resmi saatlik 5651 arşivleri bu temizlikten muaf tutuldu.
+
 - **v1.16.4** (Aşama 5 — Güvenlik Regresyon Testleri, Kod Sadeleştirme & Plan Kapanışı):
   - Kök yönetici lisans/optimizasyon RBAC denetimi, tüm 13 lisanslı modül grubunda `HTTP 402` doğrulaması, çapraz kiracı uzak oturum izolasyonu, PAM port/oturum limitleri, Guacamole IP doğrulaması, lisans `MaxEPS` kotası ve depolama kapasite hesaplaması için `-race` regresyon testleri eklendi.
   - Kullanılmayan `MachineID` / `.install_id` kalıntıları `internal/license`, `license_routes.go`, `logseal-license-studio` ve `logseal-keygen` içinden temizlendi (`-75 satır`).
