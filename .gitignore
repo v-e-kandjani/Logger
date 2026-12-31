@@ -19,6 +19,7 @@ coverage/
 /archive/
 /data/
 config/.version_info
+config/.pam_master.key
 *.log
 *.zd
 *.sha256

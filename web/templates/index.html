@@ -5,12 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Valtrivo LogSeal - Merkezi Log Yönetimi ve Zaman Damgalama</title>
     <link rel="icon" type="image/svg+xml" href="/static/images/favicon.svg">
-    <link rel="stylesheet" href="/static/css/tokens.css?v=1.14.8">
-    <link rel="stylesheet" href="/static/css/theme.css?v=1.14.8">
-    <link rel="stylesheet" href="/static/css/dashboard.css?v=1.14.8">
-    <link rel="stylesheet" href="/static/css/components.css?v=1.14.8">
-    <link rel="stylesheet" href="/static/css/endpoint.css?v=1.14.8">
-    <link rel="stylesheet" href="/static/css/reports.css?v=1.14.8">
+    <link rel="stylesheet" href="/static/css/tokens.css?v=1.14.9">
+    <link rel="stylesheet" href="/static/css/theme.css?v=1.14.9">
+    <link rel="stylesheet" href="/static/css/dashboard.css?v=1.14.9">
+    <link rel="stylesheet" href="/static/css/components.css?v=1.14.9">
+    <link rel="stylesheet" href="/static/css/endpoint.css?v=1.14.9">
+    <link rel="stylesheet" href="/static/css/reports.css?v=1.14.9">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
@@ -25,7 +25,7 @@
                     <img id="sidebar-brand-logo" src="/static/images/logo.svg" width="34" height="34" alt="Valtrivo LogSeal" style="display: block;">
                 </div>
                 <div class="brand-text">
-                    <h2>Valtrivo LogSeal <span class="badge badge-secondary" id="brand-version" style="font-size: 10px; font-weight: 600; vertical-align: middle;">v1.14.8</span></h2>
+                    <h2>Valtrivo LogSeal <span class="badge badge-secondary" id="brand-version" style="font-size: 10px; font-weight: 600; vertical-align: middle;">v1.14.9</span></h2>
                     <span style="font-size: 11px; color: var(--text-muted); display: block; margin-top: 2px;" data-i18n="app_subtitle">Merkezi Log Yönetimi ve Zaman Damgalama</span>
                     <span style="font-size: 10px; color: var(--accent); display: block; font-style: italic; margin-top: 2px;" data-i18n="app_tagline">“Her kayıt, zamanıyla kanıt.”</span>
                 </div>
@@ -134,6 +134,10 @@
                                 <a class="nav-subitem" data-endpoint-target="endpoint-sec-policies">
                                     <svg class="sub-nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/></svg>
                                     <span data-i18n="nav_ep_policies">İlkeler (Policies)</span>
+                                </a>
+                                <a class="nav-subitem" data-endpoint-target="endpoint-sec-pam">
+                                    <svg class="sub-nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>
+                                    <span data-i18n="nav_ep_pam">🔑 Şifre Kasası (PAM)</span>
                                 </a>
                                 <a class="nav-subitem" data-endpoint-target="endpoint-sec-tokens">
                                     <svg class="sub-nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
@@ -926,6 +930,9 @@
                     </button>
                     <button class="btn btn-outline endpoint-nav-btn" data-target="endpoint-sec-policies">
                         <span data-i18n="nav_ep_policies">İlkeler (Policies)</span>
+                    </button>
+                    <button class="btn btn-outline endpoint-nav-btn" data-target="endpoint-sec-pam">
+                        <span data-i18n="nav_ep_pam">🔑 Şifre Kasası (PAM)</span>
                     </button>
                     <button class="btn btn-outline endpoint-nav-btn" data-target="endpoint-sec-tokens">
                         <span data-i18n="nav_ep_tokens">Kurulum &amp; Belirteçler</span>
@@ -2144,6 +2151,75 @@
                                 </tbody>
                             </table>
                         </div>
+                    </div>
+                </div>
+
+                <!-- 6.5. LIGHT PAM CREDENTIAL VAULT VIEW -->
+                <div class="endpoint-section" id="endpoint-sec-pam" style="display: none;">
+                    <div class="section-actions" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; flex-wrap: wrap; gap: 12px;">
+                        <div>
+                            <h4 style="font-size: 15px; font-weight: 600;" data-i18n="pam_vault_title">🔑 Şifre Kasası &amp; Light PAM (RDP / SSH Kimlik Bilgileri)</h4>
+                            <p style="font-size: 12px; color: var(--text-muted); margin-top: 2px;" data-i18n="pam_vault_desc">Uç nokta RDP ve SSH bağlantı parolalarını AES-256-GCM ile şifreli saklayın; tarayıcıya ifşa etmeden tek tıkla oturum açın</p>
+                        </div>
+                        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                            <button class="btn btn-outline" onclick="loadPAMVault()"><i class="fas fa-sync-alt"></i> <span data-i18n="btn_refresh">Yenile</span></button>
+                            <button class="btn btn-primary" onclick="openPAMCredentialModal()" style="font-weight: 600;" data-i18n="pam_btn_add">+ Yeni Kimlik Bilgisi Ekle</button>
+                        </div>
+                    </div>
+
+                    <!-- PAM Summary KPI Cards -->
+                    <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; margin-bottom: 18px;">
+                        <div class="stat-card" style="padding: 14px;">
+                            <div class="stat-header" data-i18n="pam_kpi_total">Kayıtlı Kimlik</div>
+                            <div class="stat-value" id="pam-stat-total" style="color: var(--accent);">0</div>
+                            <div class="stat-sub">AES-256-GCM</div>
+                        </div>
+                        <div class="stat-card" style="padding: 14px;">
+                            <div class="stat-header" data-i18n="pam_kpi_rdp">RDP Kimlikleri</div>
+                            <div class="stat-value" id="pam-stat-rdp" style="color: #38bdf8;">0</div>
+                            <div class="stat-sub">Windows / Remote Desktop</div>
+                        </div>
+                        <div class="stat-card" style="padding: 14px;">
+                            <div class="stat-header" data-i18n="pam_kpi_ssh">SSH Kimlikleri</div>
+                            <div class="stat-value" id="pam-stat-ssh" style="color: #10b981;">0</div>
+                            <div class="stat-sub">Linux / macOS / Network</div>
+                        </div>
+                        <div class="stat-card" style="padding: 14px;">
+                            <div class="stat-header" data-i18n="pam_kpi_uses">Denetlenen Kullanım</div>
+                            <div class="stat-value" id="pam-stat-uses" style="color: #c084fc;">0</div>
+                            <div class="stat-sub" data-i18n="pam_kpi_uses_sub">Toplam oturum &amp; kopyalama</div>
+                        </div>
+                    </div>
+
+                    <!-- Filter Bar -->
+                    <div class="panel" style="padding: 12px 14px; margin-bottom: 16px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
+                        <input type="text" id="ep-pam-search" class="form-control" style="flex: 1 1 240px;" placeholder="Ad, kullanıcı adı, domain, sunucu veya grup ara..." data-i18n-placeholder="pam_search_ph" onkeydown="if(event.key==='Enter') loadPAMVault();">
+                        <select id="ep-pam-proto-filter" class="form-control" style="width: 160px;" onchange="loadPAMVault()">
+                            <option value="" data-i18n="pam_opt_all_protos">Tüm Protokoller</option>
+                            <option value="rdp">🖥️ RDP</option>
+                            <option value="ssh">🔐 SSH</option>
+                            <option value="both">🔑 RDP + SSH</option>
+                        </select>
+                        <button class="btn btn-secondary" onclick="loadPAMVault()" data-i18n="btn_filter">Filtrele</button>
+                    </div>
+
+                    <div class="table-container panel" style="padding: 0;">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th data-i18n="pam_th_name">Kimlik Adı</th>
+                                    <th data-i18n="remote_th_protocol">Protokol</th>
+                                    <th data-i18n="pam_th_account">Hesap &amp; Sır</th>
+                                    <th data-i18n="pam_th_scope">Hedef Kapsam</th>
+                                    <th data-i18n="pam_th_uses">Kullanım</th>
+                                    <th data-i18n="pam_th_last_used">Son Kullanım</th>
+                                    <th style="text-align: right;" data-i18n="th_actions">İşlem</th>
+                                </tr>
+                            </thead>
+                            <tbody id="ep-pam-tbody">
+                                <tr><td colspan="7" class="text-center" style="color: var(--text-muted); padding: 24px;">...</td></tr>
+                            </tbody>
+                        </table>
                     </div>
                 </div>
 
@@ -4541,7 +4617,7 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
                 <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); margin-bottom: 20px;">
                     <div class="stat-card">
                         <div class="stat-header" data-i18n="upd_stat_installed_ver">Installed Version</div>
-                        <div class="stat-value" id="upd-current-version" style="font-size: 1.5rem;">v1.14.8</div>
+                        <div class="stat-value" id="upd-current-version" style="font-size: 1.5rem;">v1.14.9</div>
                         <div class="stat-sub">Valtrivo LogSeal Platform</div>
                     </div>
                     <div class="stat-card">
@@ -7588,6 +7664,111 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
         </div>
     </div>
 
+    <!-- MODAL: Light PAM Add/Edit Credential -->
+    <div class="modal-backdrop" id="modal-pam-credential" style="display: none;">
+        <div class="modal" style="max-width: 640px; width: 95%;">
+            <div class="modal-header">
+                <div>
+                    <h3 style="margin: 0; font-size: 1.08rem;" id="pam-modal-title" data-i18n="pam_modal_new_title">🔑 Şifreli Kimlik Bilgisi Ekle (Light PAM)</h3>
+                    <div style="font-size: 0.78rem; color: var(--text-muted); margin-top: 2px;" data-i18n="pam_modal_sub">Parolalar AES-256-GCM ile şifrelenerek saklanır; her erişim denetim kaydına yazılır</div>
+                </div>
+                <button class="btn-close" onclick="closePAMCredentialModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="pam-form-id">
+                <div style="display: grid; grid-template-columns: 1fr 180px; gap: 10px; margin-bottom: 10px;">
+                    <div>
+                        <label style="display: block; font-size: 11.5px; font-weight: 600; margin-bottom: 4px;" data-i18n="pam_th_name">Kimlik Adı *</label>
+                        <input type="text" id="pam-form-name" class="form-control" style="font-size: 12.5px;" placeholder="Örn: Windows Domain Admin RDP">
+                    </div>
+                    <div>
+                        <label style="display: block; font-size: 11.5px; font-weight: 600; margin-bottom: 4px;" data-i18n="remote_th_protocol">Protokol</label>
+                        <select id="pam-form-proto" class="form-control" style="font-size: 12.5px;">
+                            <option value="rdp">🖥️ RDP</option>
+                            <option value="ssh">🔐 SSH</option>
+                            <option value="both">🔑 RDP + SSH</option>
+                        </select>
+                    </div>
+                </div>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px;">
+                    <div>
+                        <label style="display: block; font-size: 11.5px; font-weight: 600; margin-bottom: 4px;" data-i18n="rdp_lbl_username">Kullanıcı Adı *</label>
+                        <input type="text" id="pam-form-user" class="form-control" style="font-size: 12.5px;" placeholder="Administrator / root">
+                    </div>
+                    <div>
+                        <label style="display: block; font-size: 11.5px; font-weight: 600; margin-bottom: 4px;" data-i18n="rdp_lbl_domain">Etki Alanı (Domain - Opsiyonel)</label>
+                        <input type="text" id="pam-form-domain" class="form-control" style="font-size: 12.5px;" placeholder="CORP">
+                    </div>
+                </div>
+                <div style="margin-bottom: 10px;">
+                    <label style="display: block; font-size: 11.5px; font-weight: 600; margin-bottom: 4px;" data-i18n="rdp_lbl_password">Parola</label>
+                    <div style="display: flex; gap: 6px;">
+                        <input type="password" id="pam-form-pass" class="form-control" style="flex: 1; font-family: var(--font-mono); font-size: 12.5px;" autocomplete="new-password" placeholder="••••••••••••">
+                        <button type="button" class="btn btn-sm btn-outline" onclick="togglePAMPassVisibility()" title="Show/Hide">👁️</button>
+                        <button type="button" class="btn btn-sm btn-outline" onclick="generateStrongPAMPassword()" data-i18n="pam_btn_generate">🎲 Üret</button>
+                    </div>
+                </div>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px;">
+                    <div>
+                        <label style="display: block; font-size: 11.5px; font-weight: 600; margin-bottom: 4px;" data-i18n="pam_th_scope">Hedef Kapsam</label>
+                        <select id="pam-form-scope" class="form-control" style="font-size: 12px;" onchange="onPAMScopeChange()">
+                            <option value="shared" data-i18n="pam_scope_shared">Paylaşımlı (Tüm Kiracı Uç Noktaları)</option>
+                            <option value="agent" data-i18n="pam_scope_agent">Belirli Bir Uç Noktaya Bağla</option>
+                            <option value="group" data-i18n="pam_scope_group">Uç Nokta Grubuna Bağla</option>
+                        </select>
+                    </div>
+                    <div id="pam-form-agent-wrap" style="display: none;">
+                        <label style="display: block; font-size: 11.5px; font-weight: 600; margin-bottom: 4px;" data-i18n="th_affected_endpoint">Uç Nokta</label>
+                        <select id="pam-form-agent" class="form-control" style="font-size: 12px;"></select>
+                    </div>
+                    <div id="pam-form-group-wrap" style="display: none;">
+                        <label style="display: block; font-size: 11.5px; font-weight: 600; margin-bottom: 4px;" data-i18n="mod_grp_th_name">Grup</label>
+                        <select id="pam-form-group" class="form-control" style="font-size: 12px;"></select>
+                    </div>
+                </div>
+                <div style="margin-bottom: 10px;">
+                    <label style="display: block; font-size: 11.5px; font-weight: 600; margin-bottom: 4px;" data-i18n="pam_lbl_privkey">SSH Özel Anahtarı (PEM - Opsiyonel)</label>
+                    <textarea id="pam-form-privkey" class="form-control" rows="2" style="width: 100%; font-family: var(--font-mono); font-size: 11px;" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"></textarea>
+                </div>
+                <div>
+                    <label style="display: block; font-size: 11.5px; font-weight: 600; margin-bottom: 4px;" data-i18n="lbl_policy_desc">Açıklama</label>
+                    <input type="text" id="pam-form-desc" class="form-control" style="font-size: 12px;">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-outline" onclick="closePAMCredentialModal()" data-i18n="btn_cancel">İptal</button>
+                <button class="btn btn-primary" onclick="savePAMCredential()" style="font-weight: 700;" data-i18n="pam_btn_save">🔐 Şifrele &amp; Kaydet</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL: Light PAM Auto-Closing Secret Reveal (20s TTL) -->
+    <div class="modal-backdrop" id="modal-pam-reveal" style="display: none;">
+        <div class="modal" style="max-width: 480px; width: 92%;">
+            <div class="modal-header">
+                <h3 style="margin: 0; font-size: 1.02rem;" id="pam-reveal-title">🔓 Credential</h3>
+                <button class="btn-close" onclick="closePAMRevealModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div style="font-size: 11.5px; color: #facc15; margin-bottom: 10px;" data-i18n="pam_reveal_notice">⚠️ Bu görüntüleme denetim günlüğüne kaydedildi. Pencere 20 saniye içinde otomatik kapanacaktır.</div>
+                <div style="margin-bottom: 10px;">
+                    <label style="display: block; font-size: 11px; color: var(--text-muted); margin-bottom: 4px;" data-i18n="rdp_lbl_username">Kullanıcı Adı</label>
+                    <input type="text" id="pam-reveal-user" class="form-control" readonly style="font-family: var(--font-mono); font-size: 12.5px;">
+                </div>
+                <div>
+                    <label style="display: block; font-size: 11px; color: var(--text-muted); margin-bottom: 4px;" data-i18n="rdp_lbl_password">Parola</label>
+                    <div style="display: flex; gap: 6px;">
+                        <input type="text" id="pam-reveal-pass" class="form-control" readonly style="flex: 1; font-family: var(--font-mono); font-size: 12.5px; color: #34d399;">
+                        <button type="button" class="btn btn-sm btn-primary" onclick="navigator.clipboard?.writeText(document.getElementById('pam-reveal-pass').value); window.showToast?.('✓ Copied', 'success');" data-i18n="remote_shell_btn_copy">Kopyala</button>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-outline" onclick="closePAMRevealModal()" data-i18n="btn_close">Kapat</button>
+            </div>
+        </div>
+    </div>
+
     <!-- MODAL: FIM & DLP Module Policy + Endpoint Groups Manager -->
     <div class="modal-backdrop" id="modal-module-policy" style="display: none;">
         <div class="modal" style="max-width: 820px; width: 95%;">
@@ -7808,6 +7989,10 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
                 <!-- Mode B: HTML5 RDP / SSH via guacd -->
                 <div id="rdp-pane-html5">
                     <p style="font-size: 12px; color: var(--text-muted); margin: 0 0 12px 0;" data-i18n="rdp_html5_desc">Gelen port açmadan doğrudan tarayıcı içinden şifreli RDP veya SSH oturumu açar. Kimlik bilgileri yalnızca bellekte tek seferlik kullanılır, veritabanına kaydedilmez.</p>
+                    <div style="background: rgba(56,189,248,0.06); border: 1px solid rgba(56,189,248,0.28); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px;">
+                        <label style="font-size: 11px; font-weight: 700; color: #38bdf8; display: block; margin-bottom: 5px;" data-i18n="pam_launcher_lbl">🔑 Kayıtlı PAM Kimliği Seç (Sıfır İfşa / Otomatik Giriş)</label>
+                        <select id="rdp-html5-pam-select" class="form-control" style="width: 100%; font-size: 12px;" onchange="onLauncherPAMSelectChange('html5')"></select>
+                    </div>
                     <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin-bottom: 14px;">
                         <div>
                             <label style="font-size: 11px; color: var(--text-muted); display: block; margin-bottom: 4px;" data-i18n="remote_th_protocol">Protokol</label>
@@ -7846,14 +8031,29 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
                             <input type="text" id="rdp-html5-domain" class="form-control" style="font-size: 12px;" placeholder="CORP">
                         </div>
                     </div>
-                    <button class="btn btn-primary" id="btn-start-html5-rdp" onclick="launchHTML5RemoteDesktop()" style="font-weight: 700;">
-                        <i class="fas fa-desktop"></i> <span data-i18n="rdp_btn_launch_html5">Tarayıcıda RDP / SSH Başlat</span>
-                    </button>
+                    <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
+                        <label id="rdp-html5-save-pam-wrap" style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer; color: #38bdf8;">
+                            <input type="checkbox" id="rdp-html5-save-pam">
+                            <span data-i18n="pam_chk_save_while_connect">💾 Bu kimlik bilgisini PAM Kasasına şifreli kaydet</span>
+                        </label>
+                        <button class="btn btn-primary" id="btn-start-html5-rdp" onclick="launchHTML5RemoteDesktop()" style="font-weight: 700;">
+                            <i class="fas fa-desktop"></i> <span data-i18n="rdp_btn_launch_html5">Tarayıcıda RDP / SSH Başlat</span>
+                        </button>
+                    </div>
                 </div>
 
                 <!-- Mode A1: Native .rdp TCP Proxy -->
                 <div id="rdp-pane-native-rdp" style="display: none;">
                     <p style="font-size: 12px; color: var(--text-muted); margin: 0 0 12px 0;" data-i18n="rdp_native_desc">Yalnızca sizin IP adresinize kilitli tek kullanımlık bir TCP proxy portu açar ve Microsoft Remote Desktop / Remmina için hazır .rdp dosyası indirir.</p>
+                    <div style="display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 10px;">
+                        <div style="flex: 1; min-width: 220px;">
+                            <label style="font-size: 11px; color: #38bdf8; font-weight: 600; display: block; margin-bottom: 4px;" data-i18n="pam_launcher_lbl">🔑 Kayıtlı PAM Kimliği</label>
+                            <select id="rdp-native-pam-select" class="form-control" style="font-size: 12px;" onchange="onLauncherPAMSelectChange('native-rdp')"></select>
+                        </div>
+                        <button type="button" class="btn btn-sm btn-outline" id="btn-rdp-native-pam-copy" style="display: none; color: #38bdf8; border-color: rgba(56,189,248,0.45);" onclick="copyPAMPasswordFromLauncher('rdp-native-pam-select')">
+                            🔑 <span data-i18n="pam_btn_copy_pass">Parolayı Kopyala</span>
+                        </button>
+                    </div>
                     <div style="display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 12px;">
                         <div style="flex: 1; min-width: 200px;">
                             <label style="font-size: 11px; color: var(--text-muted); display: block; margin-bottom: 4px;" data-i18n="rdp_lbl_username_opt">Kullanıcı Adı (Opsiyonel)</label>
@@ -7869,6 +8069,15 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
                 <!-- Mode A2: Native SSH TCP Proxy -->
                 <div id="rdp-pane-native-ssh" style="display: none;">
                     <p style="font-size: 12px; color: var(--text-muted); margin: 0 0 12px 0;" data-i18n="ssh_native_desc">Yalnızca sizin IP adresinize kilitli tek kullanımlık SSH proxy portu açar; kendi terminalinizden standart ssh istemcisiyle bağlanabilirsiniz.</p>
+                    <div style="display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 10px;">
+                        <div style="flex: 1; min-width: 220px;">
+                            <label style="font-size: 11px; color: #38bdf8; font-weight: 600; display: block; margin-bottom: 4px;" data-i18n="pam_launcher_lbl">🔑 Kayıtlı PAM Kimliği</label>
+                            <select id="ssh-native-pam-select" class="form-control" style="font-size: 12px;" onchange="onLauncherPAMSelectChange('native-ssh')"></select>
+                        </div>
+                        <button type="button" class="btn btn-sm btn-outline" id="btn-ssh-native-pam-copy" style="display: none; color: #38bdf8; border-color: rgba(56,189,248,0.45);" onclick="copyPAMPasswordFromLauncher('ssh-native-pam-select')">
+                            🔑 <span data-i18n="pam_btn_copy_pass">Parolayı Kopyala</span>
+                        </button>
+                    </div>
                     <div style="display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 12px;">
                         <div style="flex: 1; min-width: 200px;">
                             <label style="font-size: 11px; color: var(--text-muted); display: block; margin-bottom: 4px;" data-i18n="rdp_lbl_username">Kullanıcı Adı</label>
@@ -9144,11 +9353,12 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
         </div>
     </div>
 
-    <script src="/static/js/marked.min.js?v=1.14.8"></script>
-    <script src="/static/js/translations.js?v=1.14.8"></script>
-    <script src="/static/js/remote-terminal.js?v=1.14.8"></script>
-    <script src="/static/js/remote-rdp.js?v=1.14.8"></script>
-    <script src="/static/js/fim-dlp-policy.js?v=1.14.8"></script>
-    <script src="/static/js/app.js?v=1.14.8"></script>
+    <script src="/static/js/marked.min.js?v=1.14.9"></script>
+    <script src="/static/js/translations.js?v=1.14.9"></script>
+    <script src="/static/js/remote-terminal.js?v=1.14.9"></script>
+    <script src="/static/js/remote-rdp.js?v=1.14.9"></script>
+    <script src="/static/js/fim-dlp-policy.js?v=1.14.9"></script>
+    <script src="/static/js/pam-vault.js?v=1.14.9"></script>
+    <script src="/static/js/app.js?v=1.14.9"></script>
 </body>
 </html>

@@ -29,6 +29,7 @@ import (
 	"github.com/syslog-platform/logger/internal/https"
 	"github.com/syslog-platform/logger/internal/metrics"
 	"github.com/syslog-platform/logger/internal/models"
+	"github.com/syslog-platform/logger/internal/pam"
 	"github.com/syslog-platform/logger/internal/quota"
 	"github.com/syslog-platform/logger/internal/siem/correlation"
 	"github.com/syslog-platform/logger/internal/siem/mitre"
@@ -88,6 +89,7 @@ type Handler struct {
 	tunnelHub        *tunnel.Hub
 	tcpProxyMgr      *tunnel.TCPProxyManager
 	guacStore        *tunnel.GuacParamStore
+	pamVault         *pam.Vault
 
 	manualArchiving   atomic.Bool
 	archiveMu         sync.Mutex
@@ -139,6 +141,7 @@ func NewHandler(
 	mc *metrics.Collector,
 	node string,
 ) *Handler {
+	pamVault, _ := pam.NewVault("")
 	h := &Handler{
 		pipeline:         pipe,
 		chClient:         ch,
@@ -159,6 +162,7 @@ func NewHandler(
 		tunnelHub:        tunnel.NewHub(),
 		tcpProxyMgr:      tunnel.NewTCPProxyManager(),
 		guacStore:        tunnel.NewGuacParamStore(),
+		pamVault:         pamVault,
 	}
 
 	if ae != nil {
@@ -449,6 +453,11 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/endpoint/remote/rdp/ws", h.requireRoles(h.handleRemoteHTML5WS, "Security Analyst", "TenantAdmin"))
 	mux.HandleFunc("/api/v1/endpoint/remote/sessions", h.requireAuth(h.handleRemoteSessionsList))
 	mux.HandleFunc("/api/v1/endpoint/remote/sessions/terminate", h.requireRoles(h.handleRemoteSessionTerminate, "Security Analyst", "TenantAdmin"))
+
+	// Light PAM Encrypted Credential Vault (RDP / SSH Credentials)
+	mux.HandleFunc("/api/v1/pam/credentials", h.requireRoles(h.handlePAMCredentials, "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/pam/credentials/reveal", h.requireRoles(h.handlePAMCredentialReveal, "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/pam/credentials/", h.requireRoles(h.handlePAMCredentialDetail, "Security Analyst", "TenantAdmin"))
 	mux.HandleFunc("/api/v1/endpoint/agents/upgrade", h.requireRoles(h.handleEndpointAgentUpgradeOne, "Security Analyst", "TenantAdmin"))
 	mux.HandleFunc("/api/v1/endpoint/agents/upgrade-all", h.requireRoles(h.handleEndpointAgentUpgradeAll, "Security Analyst", "TenantAdmin"))
 	mux.HandleFunc("/api/v1/endpoint/agents/binaries", h.requireAuth(h.handleEndpointAgentBinaries))

@@ -3457,6 +3457,7 @@ window.onLanguageChanged = (lang) => {
             else if (currentEndpointSection === 'endpoint-sec-usb') loadEndpointUSB();
             else if (currentEndpointSection === 'endpoint-sec-edr') loadEndpointEDR();
             else if (currentEndpointSection === 'endpoint-sec-network') loadEndpointNetwork();
+            else if (currentEndpointSection === 'endpoint-sec-pam' && typeof loadPAMVault === 'function') loadPAMVault();
         }
     } else if (activeTab === 'health') {
         if (typeof loadHealthTelemetry === 'function') loadHealthTelemetry();
@@ -8820,6 +8821,8 @@ function switchEndpointSubSection(targetId) {
         loadEndpointRansomware();
     } else if (targetId === 'endpoint-sec-policies') {
         loadEndpointPolicies();
+    } else if (targetId === 'endpoint-sec-pam') {
+        if (typeof window.loadPAMVault === 'function') window.loadPAMVault();
     }
 }
 

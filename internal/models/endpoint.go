@@ -465,6 +465,28 @@ type RemoteAccessSession struct {
 	ErrorMessage string     `json:"error_message,omitempty"`
 }
 
+// PAMCredential represents a Light PAM vault credential (secrets are encrypted at rest and never returned in listings).
+type PAMCredential struct {
+	ID            uuid.UUID  `json:"id"`
+	TenantSlug    string     `json:"tenant_slug"`
+	Name          string     `json:"name"`
+	Description   string     `json:"description"`
+	Protocol      string     `json:"protocol"` // rdp, ssh, both, winrm, other
+	Username      string     `json:"username"`
+	Domain        string     `json:"domain"`
+	HasPassword   bool       `json:"has_password"`
+	HasPrivateKey bool       `json:"has_private_key"`
+	AgentID       *uuid.UUID `json:"agent_id,omitempty"`
+	AgentHostname string     `json:"agent_hostname,omitempty"`
+	GroupID       *uuid.UUID `json:"group_id,omitempty"`
+	GroupName     string     `json:"group_name,omitempty"`
+	LastUsedAt    *time.Time `json:"last_used_at,omitempty"`
+	UseCount      int        `json:"use_count"`
+	CreatedBy     string     `json:"created_by"`
+	CreatedAt     time.Time  `json:"created_at"`
+	UpdatedAt     time.Time  `json:"updated_at"`
+}
+
 type PatchComplianceSummary struct {
 	CompliancePct       float64 `json:"compliance_pct"`
 	TotalPatches        int     `json:"total_patches"`

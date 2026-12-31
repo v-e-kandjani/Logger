@@ -53,10 +53,11 @@ func (h *Handler) handleRemoteNativeProxyStart(w http.ResponseWriter, r *http.Re
 		return
 	}
 	var req struct {
-		AgentID    string `json:"agent_id"`
-		Protocol   string `json:"protocol"`    // rdp (default), ssh
-		TargetPort int    `json:"target_port"` // optional override (validated against allowlist)
-		Username   string `json:"username"`    // optional prefill for .rdp file / ssh command
+		AgentID      string `json:"agent_id"`
+		Protocol     string `json:"protocol"`    // rdp (default), ssh
+		TargetPort   int    `json:"target_port"` // optional override (validated against allowlist)
+		Username     string `json:"username"`    // optional prefill for .rdp file / ssh command
+		CredentialID string `json:"credential_id"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
@@ -66,6 +67,26 @@ func (h *Handler) handleRemoteNativeProxyStart(w http.ResponseWriter, r *http.Re
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid agent_id"})
 		return
+	}
+
+	// Optional Light PAM credential prefill (username/domain only; password stays in vault)
+	tenant := h.tenantScope(r)
+	if credStr := strings.TrimSpace(req.CredentialID); credStr != "" {
+		if credID, cErr := uuid.Parse(credStr); cErr == nil {
+			if cred, _, _, gErr := h.pgDB.GetPAMCredentialSecrets(r.Context(), tenant, credID); gErr == nil && cred != nil {
+				if cred.Domain != "" && strings.ToLower(req.Protocol) != "ssh" {
+					req.Username = cred.Domain + `\` + cred.Username
+				} else {
+					req.Username = cred.Username
+				}
+				h.pgDB.RecordPAMCredentialUse(r.Context(), credID)
+				h.recordAudit(r, "PAM_CREDENTIAL_USED", "pam/credentials/"+credID.String(), "SUCCESS", map[string]interface{}{
+					"credential_name": cred.Name,
+					"protocol":        req.Protocol,
+					"agent_id":        agentID.String(),
+				})
+			}
+		}
 	}
 
 	proto := strings.ToLower(strings.TrimSpace(req.Protocol))
@@ -90,7 +111,6 @@ func (h *Handler) handleRemoteNativeProxyStart(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	tenant := h.tenantScope(r)
 	agent, err := h.pgDB.GetAgentByID(r.Context(), agentID, tenant)
 	if err != nil || agent == nil {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "endpoint agent not found"})
@@ -256,15 +276,16 @@ func (h *Handler) handleRemoteHTML5Start(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var req struct {
-		AgentID    string `json:"agent_id"`
-		Protocol   string `json:"protocol"` // rdp (default), ssh
-		TargetPort int    `json:"target_port"`
-		Username   string `json:"username"`
-		Password   string `json:"password"`
-		Domain     string `json:"domain"`
-		Width      int    `json:"width"`
-		Height     int    `json:"height"`
-		Security   string `json:"security"` // any, nla, tls, rdp
+		AgentID      string `json:"agent_id"`
+		Protocol     string `json:"protocol"` // rdp (default), ssh
+		TargetPort   int    `json:"target_port"`
+		Username     string `json:"username"`
+		Password     string `json:"password"`
+		Domain       string `json:"domain"`
+		CredentialID string `json:"credential_id"` // Light PAM zero-exposure server-side injection
+		Width        int    `json:"width"`
+		Height       int    `json:"height"`
+		Security     string `json:"security"` // any, nla, tls, rdp
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
@@ -274,6 +295,41 @@ func (h *Handler) handleRemoteHTML5Start(w http.ResponseWriter, r *http.Request)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid agent_id"})
 		return
+	}
+
+	tenant := h.tenantScope(r)
+
+	// Zero-Exposure Light PAM Injection: decrypt credential purely in backend RAM (never sent to browser)
+	if credStr := strings.TrimSpace(req.CredentialID); credStr != "" {
+		credID, cErr := uuid.Parse(credStr)
+		if cErr != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid credential_id"})
+			return
+		}
+		if h.pamVault == nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "PAM vault unavailable"})
+			return
+		}
+		cred, passEnc, _, gErr := h.pgDB.GetPAMCredentialSecrets(r.Context(), tenant, credID)
+		if gErr != nil || cred == nil {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "saved PAM credential not found"})
+			return
+		}
+		plainPass, dErr := h.pamVault.Decrypt(passEnc)
+		if dErr != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed decrypting PAM credential"})
+			return
+		}
+		req.Username = cred.Username
+		req.Password = plainPass
+		req.Domain = cred.Domain
+		h.pgDB.RecordPAMCredentialUse(r.Context(), credID)
+		h.recordAudit(r, "PAM_CREDENTIAL_USED", "pam/credentials/"+credID.String(), "SUCCESS", map[string]interface{}{
+			"credential_name": cred.Name,
+			"protocol":        req.Protocol,
+			"agent_id":        agentID.String(),
+			"mode":            "html5_zero_exposure",
+		})
 	}
 
 	guacdAddr := tunnel.GuacdAddress()
@@ -303,7 +359,6 @@ func (h *Handler) handleRemoteHTML5Start(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	tenant := h.tenantScope(r)
 	agent, err := h.pgDB.GetAgentByID(r.Context(), agentID, tenant)
 	if err != nil || agent == nil {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "endpoint agent not found"})

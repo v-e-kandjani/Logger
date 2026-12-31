@@ -78,6 +78,9 @@
 
         switchRemoteDesktopTab('html5');
         modal.style.display = 'flex';
+        if (typeof window.loadPAMCredentialsForLauncher === 'function') {
+            window.loadPAMCredentialsForLauncher(agentId);
+        }
 
         // Probe server capabilities (guacd status & proxy port range)
         const badge = document.getElementById('rdp-guacd-status-badge');
@@ -129,6 +132,7 @@
         const btn = document.getElementById('btn-start-native-rdp');
         const box = document.getElementById('rdp-native-result');
         const user = (document.getElementById('rdp-native-user')?.value || '').trim();
+        const credentialId = document.getElementById('rdp-native-pam-select')?.value || '';
         if (btn) btn.disabled = true;
         try {
             const res = await fetch('/api/v1/endpoint/remote/rdp/native', {
@@ -138,7 +142,8 @@
                     agent_id: launcherAgent.id,
                     protocol: 'rdp',
                     target_port: 3389,
-                    username: user
+                    username: user,
+                    credential_id: credentialId
                 })
             });
             const data = await parseJSONResponse(res);
@@ -185,6 +190,7 @@
         const btn = document.getElementById('btn-start-native-ssh');
         const box = document.getElementById('ssh-native-result');
         const user = (document.getElementById('ssh-native-user')?.value || 'root').trim();
+        const credentialId = document.getElementById('ssh-native-pam-select')?.value || '';
         if (btn) btn.disabled = true;
         try {
             const res = await fetch('/api/v1/endpoint/remote/rdp/native', {
@@ -194,7 +200,8 @@
                     agent_id: launcherAgent.id,
                     protocol: 'ssh',
                     target_port: 22,
-                    username: user
+                    username: user,
+                    credential_id: credentialId
                 })
             });
             const data = await parseJSONResponse(res);
@@ -222,9 +229,11 @@
     async function launchHTML5RemoteDesktop() {
         const btn = document.getElementById('btn-start-html5-rdp');
         const proto = document.getElementById('rdp-html5-proto')?.value || 'rdp';
+        const credentialId = document.getElementById('rdp-html5-pam-select')?.value || '';
         const username = (document.getElementById('rdp-html5-user')?.value || '').trim();
         const password = document.getElementById('rdp-html5-pass')?.value || '';
         const domain = (document.getElementById('rdp-html5-domain')?.value || '').trim();
+        const saveToPAM = !credentialId && !!document.getElementById('rdp-html5-save-pam')?.checked;
         const security = document.getElementById('rdp-html5-security')?.value || 'any';
         const resVal = document.getElementById('rdp-html5-res')?.value || '1280x800';
         const [wStr, hStr] = resVal.split('x');
@@ -233,15 +242,38 @@
 
         if (btn) btn.disabled = true;
         try {
+            // Optionally save newly entered credentials into Light PAM Vault bound to this endpoint
+            let resolvedCredId = credentialId;
+            if (saveToPAM && username && password) {
+                const saveRes = await fetch('/api/v1/pam/credentials', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        name: `${launcherAgent.hostname} (${proto.toUpperCase()} - ${username})`,
+                        protocol: proto,
+                        username,
+                        password,
+                        domain,
+                        agent_id: launcherAgent.id,
+                        description: 'Saved automatically from Remote RDP/SSH launcher'
+                    })
+                });
+                if (saveRes.ok) {
+                    const savedCred = await saveRes.json();
+                    if (savedCred && savedCred.id) resolvedCredId = savedCred.id;
+                }
+            }
+
             const res = await fetch('/api/v1/endpoint/remote/rdp/html5/start', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     agent_id: launcherAgent.id,
                     protocol: proto,
-                    username,
-                    password,
-                    domain,
+                    credential_id: resolvedCredId,
+                    username: resolvedCredId ? '' : username,
+                    password: resolvedCredId ? '' : password,
+                    domain: resolvedCredId ? '' : domain,
                     security,
                     width,
                     height
