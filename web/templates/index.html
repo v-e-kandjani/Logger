@@ -5,12 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Valtrivo LogSeal - Merkezi Log Yönetimi ve Zaman Damgalama</title>
     <link rel="icon" type="image/svg+xml" href="/static/images/favicon.svg">
-    <link rel="stylesheet" href="/static/css/tokens.css?v=1.14.7">
-    <link rel="stylesheet" href="/static/css/theme.css?v=1.14.7">
-    <link rel="stylesheet" href="/static/css/dashboard.css?v=1.14.7">
-    <link rel="stylesheet" href="/static/css/components.css?v=1.14.7">
-    <link rel="stylesheet" href="/static/css/endpoint.css?v=1.14.7">
-    <link rel="stylesheet" href="/static/css/reports.css?v=1.14.7">
+    <link rel="stylesheet" href="/static/css/tokens.css?v=1.14.8">
+    <link rel="stylesheet" href="/static/css/theme.css?v=1.14.8">
+    <link rel="stylesheet" href="/static/css/dashboard.css?v=1.14.8">
+    <link rel="stylesheet" href="/static/css/components.css?v=1.14.8">
+    <link rel="stylesheet" href="/static/css/endpoint.css?v=1.14.8">
+    <link rel="stylesheet" href="/static/css/reports.css?v=1.14.8">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
@@ -25,7 +25,7 @@
                     <img id="sidebar-brand-logo" src="/static/images/logo.svg" width="34" height="34" alt="Valtrivo LogSeal" style="display: block;">
                 </div>
                 <div class="brand-text">
-                    <h2>Valtrivo LogSeal <span class="badge badge-secondary" id="brand-version" style="font-size: 10px; font-weight: 600; vertical-align: middle;">v1.14.7</span></h2>
+                    <h2>Valtrivo LogSeal <span class="badge badge-secondary" id="brand-version" style="font-size: 10px; font-weight: 600; vertical-align: middle;">v1.14.8</span></h2>
                     <span style="font-size: 11px; color: var(--text-muted); display: block; margin-top: 2px;" data-i18n="app_subtitle">Merkezi Log Yönetimi ve Zaman Damgalama</span>
                     <span style="font-size: 10px; color: var(--accent); display: block; font-style: italic; margin-top: 2px;" data-i18n="app_tagline">“Her kayıt, zamanıyla kanıt.”</span>
                 </div>
@@ -892,8 +892,8 @@
 
             <!-- TAB: Endpoint Security (Cross-Platform Agent, Vulnerability & Patch Management) -->
             <section class="tab-pane" id="pane-endpoint">
-                <!-- Sub-Navigation Navigation Pills -->
-                <div class="endpoint-subnav" style="display: flex; gap: 8px; margin-bottom: 20px; overflow-x: auto; padding-bottom: 4px; border-bottom: 1px solid var(--border-color);">
+                <!-- Sub-Navigation Pills -->
+                <div class="endpoint-subnav">
                     <button class="btn btn-outline active endpoint-nav-btn" data-target="endpoint-sec-dashboard">
                         <span data-i18n="nav_ep_dashboard">Genel Bakış (Dashboard)</span>
                     </button>
@@ -1042,38 +1042,47 @@
 
                 <!-- 2. AGENTS LIST VIEW -->
                 <div class="endpoint-section" id="endpoint-sec-agents" style="display: none;">
-                    <div class="section-actions" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; flex-wrap: wrap; gap: 12px;">
-                        <div style="display: flex; gap: 8px; align-items: center; flex: 1; max-width: 600px;">
-                            <input type="text" id="ep-agents-search" class="form-control" placeholder="Ajan ara (Hostname, IP, UUID)..." data-i18n-placeholder="ep_search_placeholder" style="flex: 1;">
-                            <select id="ep-agents-os-filter" class="form-control" style="width: 140px;">
-                                <option value="" data-i18n="lbl_filter_os">Tüm İşletim Sistemleri</option>
-                                <option value="linux">🐧 Linux</option>
-                                <option value="windows">🪟 Windows</option>
-                                <option value="darwin">🍏 macOS</option>
-                            </select>
-                            <select id="ep-agents-status-filter" class="form-control" style="width: 130px;">
-                                <option value="" data-i18n="lbl_filter_status">Tüm Durumlar</option>
-                                <option value="healthy" data-i18n="status_healthy">Sağlıklı (Online)</option>
-                                <option value="warning">Uyarı</option>
-                                <option value="offline" data-i18n="ep_stat_offline">Çevrimdışı</option>
-                            </select>
-                            <button class="btn btn-secondary" id="btn-ep-agents-filter-apply" data-i18n="btn_filter">Filtrele</button>
+                    <div class="ep-agents-toolbar">
+                        <!-- Row 1: Search & Filters -->
+                        <div class="ep-agents-toolbar-row">
+                            <div class="ep-agents-filter-group">
+                                <input type="text" id="ep-agents-search" class="form-control" placeholder="Ajan ara (Hostname, IP, UUID)..." data-i18n-placeholder="ep_search_placeholder" style="flex: 1 1 240px; min-width: 200px;">
+                                <select id="ep-agents-os-filter" class="form-control" style="width: 175px; flex-shrink: 0;">
+                                    <option value="" data-i18n="lbl_filter_os">Tüm İşletim Sistemleri</option>
+                                    <option value="linux">🐧 Linux</option>
+                                    <option value="windows">🪟 Windows</option>
+                                    <option value="darwin">🍏 macOS</option>
+                                </select>
+                                <select id="ep-agents-status-filter" class="form-control" style="width: 150px; flex-shrink: 0;">
+                                    <option value="" data-i18n="lbl_filter_status">Tüm Durumlar</option>
+                                    <option value="healthy" data-i18n="status_healthy">Sağlıklı (Online)</option>
+                                    <option value="warning">Uyarı</option>
+                                    <option value="offline" data-i18n="ep_stat_offline">Çevrimdışı</option>
+                                </select>
+                                <button class="btn btn-secondary" id="btn-ep-agents-filter-apply" data-i18n="btn_filter">Filtrele</button>
+                                <button class="btn btn-outline" id="btn-ep-agents-refresh" onclick="loadEndpointAgents()" data-i18n="btn_refresh">🔄 Yenile</button>
+                            </div>
                         </div>
-                        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                            <button class="btn btn-outline" id="btn-ep-agents-refresh" onclick="loadEndpointAgents()" data-i18n="btn_refresh">🔄 Yenile</button>
-                            <button class="btn btn-outline" id="btn-ep-merge-duplicates" onclick="cleanupDuplicateAgents()" style="border-color: rgba(245, 158, 11, 0.4); color: #f59e0b;" title="Aynı sunucu/IP üzerindeki mükerrer ve eski ajan kayıtlarını birleştirip pasif olanları temizler">
-                                <span data-i18n="btn_merge_duplicate_agents">🧹 Mükerrer Ajanları Birleştir</span>
-                            </button>
-                            <button class="btn btn-outline" id="btn-ep-upgrade-all" onclick="triggerAgentUpgradeAll()" style="border-color: rgba(16, 185, 129, 0.4); color: var(--success);" title="Tüm ajanları bağlı oldukları sunucu üzerinden en son sürüme günceller">
-                                <span data-i18n="btn_upgrade_all_agents">🚀 Tüm Ajanları Otomatik Güncelle</span>
-                            </button>
-                            <button class="btn btn-outline" id="btn-ep-remote-sessions" onclick="openRemoteSessionsModal()" style="border-color: rgba(34, 211, 238, 0.45); color: #22d3ee;">
-                                <span data-i18n="btn_remote_sessions">💻 Uzak Oturumlar</span>
-                            </button>
-                            <button class="btn btn-outline" id="btn-ep-quick-steps-toggle" onclick="toggleQuickStepCard()" style="border-color: rgba(59, 130, 246, 0.4); color: var(--accent);">
-                                <span data-i18n="btn_quick_step_guide">⚡ 3 Adımda Hızlı Kurulum</span>
-                            </button>
-                            <button class="btn btn-primary" id="btn-ep-open-token-modal" onclick="openNewTokenModal()" data-i18n="btn_new_token">+ Yeni Kurulum Belirteci</button>
+
+                        <!-- Row 2: Fleet Actions -->
+                        <div class="ep-agents-toolbar-row" style="border-top: 1px solid rgba(255,255,255,0.06); padding-top: 10px;">
+                            <div class="ep-agents-actions-group">
+                                <button class="btn btn-outline" id="btn-ep-upgrade-all" onclick="triggerAgentUpgradeAll()" style="border-color: rgba(16, 185, 129, 0.45); color: var(--success);" title="Tüm ajanları bağlı oldukları sunucu üzerinden en son sürüme günceller">
+                                    <span data-i18n="btn_upgrade_all_agents">🚀 Tüm Ajanları Otomatik Güncelle</span>
+                                </button>
+                                <button class="btn btn-outline" id="btn-ep-remote-sessions" onclick="openRemoteSessionsModal()" style="border-color: rgba(34, 211, 238, 0.45); color: #22d3ee;">
+                                    <span data-i18n="btn_remote_sessions">💻 Uzak Oturumlar</span>
+                                </button>
+                                <button class="btn btn-outline" id="btn-ep-merge-duplicates" onclick="cleanupDuplicateAgents()" style="border-color: rgba(245, 158, 11, 0.45); color: #f59e0b;" title="Aynı sunucu/IP üzerindeki mükerrer ve eski ajan kayıtlarını birleştirip pasif olanları temizler">
+                                    <span data-i18n="btn_merge_duplicate_agents">🧹 Mükerrer Ajanları Birleştir</span>
+                                </button>
+                                <button class="btn btn-outline" id="btn-ep-quick-steps-toggle" onclick="toggleQuickStepCard()" style="border-color: rgba(59, 130, 246, 0.45); color: var(--accent);">
+                                    <span data-i18n="btn_quick_step_guide">⚡ 3 Adımda Hızlı Kurulum</span>
+                                </button>
+                            </div>
+                            <div class="ep-agents-actions-group">
+                                <button class="btn btn-primary" id="btn-ep-open-token-modal" onclick="openNewTokenModal()" data-i18n="btn_new_token">+ Yeni Kurulum Belirteci</button>
+                            </div>
                         </div>
                     </div>
 
@@ -4532,7 +4541,7 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
                 <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); margin-bottom: 20px;">
                     <div class="stat-card">
                         <div class="stat-header" data-i18n="upd_stat_installed_ver">Installed Version</div>
-                        <div class="stat-value" id="upd-current-version" style="font-size: 1.5rem;">v1.14.7</div>
+                        <div class="stat-value" id="upd-current-version" style="font-size: 1.5rem;">v1.14.8</div>
                         <div class="stat-sub">Valtrivo LogSeal Platform</div>
                     </div>
                     <div class="stat-card">
@@ -9135,11 +9144,11 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
         </div>
     </div>
 
-    <script src="/static/js/marked.min.js?v=1.14.7"></script>
-    <script src="/static/js/translations.js?v=1.14.7"></script>
-    <script src="/static/js/remote-terminal.js?v=1.14.7"></script>
-    <script src="/static/js/remote-rdp.js?v=1.14.7"></script>
-    <script src="/static/js/fim-dlp-policy.js?v=1.14.7"></script>
-    <script src="/static/js/app.js?v=1.14.7"></script>
+    <script src="/static/js/marked.min.js?v=1.14.8"></script>
+    <script src="/static/js/translations.js?v=1.14.8"></script>
+    <script src="/static/js/remote-terminal.js?v=1.14.8"></script>
+    <script src="/static/js/remote-rdp.js?v=1.14.8"></script>
+    <script src="/static/js/fim-dlp-policy.js?v=1.14.8"></script>
+    <script src="/static/js/app.js?v=1.14.8"></script>
 </body>
 </html>

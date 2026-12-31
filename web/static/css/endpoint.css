@@ -4,12 +4,25 @@
    ============================================================================ */
 
 /* Endpoint Navigation Subtab Buttons */
+.endpoint-subnav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 18px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--border-color);
+}
+
 .endpoint-nav-btn {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 6px;
-    font-size: 0.8rem;
+    font-size: 0.78rem;
     padding: 6px 12px;
+    white-space: nowrap;
+    flex-shrink: 0;
+    line-height: 1.25;
 }
 
 .endpoint-nav-btn.active {
@@ -17,6 +30,54 @@
     border-color: var(--primary) !important;
     color: white !important;
     box-shadow: 0 2px 6px rgba(59, 130, 246, 0.3);
+}
+
+/* Structured 2-Row Endpoint Agents Toolbar (zero overlap at any viewport width) */
+.ep-agents-toolbar {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-bottom: 16px;
+    padding: 12px 14px;
+    background: rgba(15, 23, 42, 0.45);
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+}
+
+.ep-agents-toolbar-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.ep-agents-filter-group {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    flex: 1 1 420px;
+    min-width: 0;
+}
+
+.ep-agents-actions-group {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.ep-agents-actions-group .btn,
+.ep-agents-filter-group .btn {
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+/* Prevent flex-squeeze overlap across all endpoint section toolbars */
+.endpoint-section .section-actions > div {
+    flex-wrap: wrap;
+    min-width: 0;
 }
 
 .endpoint-section {
