@@ -15,23 +15,35 @@ import (
 	"github.com/syslog-platform/logger/internal/syslog/pipeline"
 )
 
+const (
+	defaultMaxTCPConns    = 1024
+	defaultTCPReadTimeout = 5 * time.Minute
+	defaultMaxLineBytes   = 64 * 1024
+)
+
 // Server encapsulates UDP, TCP, and TLS listeners
 type Server struct {
-	mu       sync.Mutex
-	cfg      config.SyslogConfig
-	pipeline *pipeline.Pipeline
-	udpConns []*net.UDPConn
-	tcpLns   []net.Listener
-	tlsLn    net.Listener
-	wg       sync.WaitGroup
-	stopCh   chan struct{}
+	mu             sync.Mutex
+	cfg            config.SyslogConfig
+	pipeline       *pipeline.Pipeline
+	udpConns       []*net.UDPConn
+	tcpLns         []net.Listener
+	tlsLn          net.Listener
+	tcpSem         chan struct{}
+	tcpReadTimeout time.Duration
+	maxLineBytes   int
+	wg             sync.WaitGroup
+	stopCh         chan struct{}
 }
 
 func NewServer(cfg config.SyslogConfig, pipe *pipeline.Pipeline) *Server {
 	return &Server{
-		cfg:      cfg,
-		pipeline: pipe,
-		stopCh:   make(chan struct{}),
+		cfg:            cfg,
+		pipeline:       pipe,
+		tcpSem:         make(chan struct{}, defaultMaxTCPConns),
+		tcpReadTimeout: defaultTCPReadTimeout,
+		maxLineBytes:   defaultMaxLineBytes,
+		stopCh:         make(chan struct{}),
 	}
 }
 
@@ -278,43 +290,90 @@ func (s *Server) acceptLoop(ln net.Listener, proto string) {
 			}
 		}
 
-		s.wg.Add(1)
-		go s.handleTCPConnection(conn, proto)
+		select {
+		case s.tcpSem <- struct{}{}:
+			s.wg.Add(1)
+			go s.handleTCPConnection(conn, proto)
+		default:
+			log.Printf("[Syslog] %s connection limit (%d) reached; rejecting %v", proto, cap(s.tcpSem), conn.RemoteAddr())
+			_ = conn.Close()
+		}
 	}
 }
 
+// readBoundedLine reads up to maxBytes of a newline-delimited frame without growing memory unboundedly.
+// If a line exceeds maxBytes, the first maxBytes are returned and the remainder of that line is discarded.
+func readBoundedLine(reader *bufio.Reader, maxBytes int) ([]byte, bool, error) {
+	slice, err := reader.ReadSlice('\n')
+	if err == nil {
+		out := make([]byte, len(slice))
+		copy(out, slice)
+		return out, false, nil
+	}
+	if err == bufio.ErrBufferFull {
+		out := make([]byte, len(slice))
+		copy(out, slice)
+		// Discard remaining bytes of the oversized line until '\n' or EOF/error
+		for err == bufio.ErrBufferFull {
+			_, err = reader.ReadSlice('\n')
+		}
+		return out, true, err
+	}
+	if len(slice) > 0 {
+		out := make([]byte, len(slice))
+		copy(out, slice)
+		return out, false, err
+	}
+	return nil, false, err
+}
+
 func (s *Server) handleTCPConnection(conn net.Conn, proto string) {
-	defer s.wg.Done()
+	defer func() {
+		<-s.tcpSem
+		s.wg.Done()
+	}()
 	defer conn.Close()
 
-	remoteAddr, ok := conn.RemoteAddr().(*net.TCPAddr)
-	if !ok {
-		return
+	var remoteIP net.IP
+	var remotePort uint16
+	if remoteAddr, ok := conn.RemoteAddr().(*net.TCPAddr); ok && remoteAddr != nil {
+		remoteIP = remoteAddr.IP
+		remotePort = uint16(remoteAddr.Port)
+	} else {
+		remoteIP = net.IPv4(127, 0, 0, 1)
 	}
 
-	reader := bufio.NewReaderSize(conn, 64*1024)
+	maxBytes := s.maxLineBytes
+	if maxBytes <= 0 {
+		maxBytes = defaultMaxLineBytes
+	}
+	readTimeout := s.tcpReadTimeout
+	if readTimeout <= 0 {
+		readTimeout = defaultTCPReadTimeout
+	}
+
+	reader := bufio.NewReaderSize(conn, maxBytes)
 
 	for {
 		select {
 		case <-s.stopCh:
 			return
 		default:
-			// Read up to newline delimiter (RFC 6587 octet counting / non-transparent framing fallback)
-			line, err := reader.ReadBytes('\n')
-			if len(line) > 0 {
-				payload := make([]byte, len(line))
-				copy(payload, line)
+			_ = conn.SetReadDeadline(time.Now().Add(readTimeout))
+			// Bounded read up to newline delimiter (prevents OOM from missing newlines)
+			payload, _, err := readBoundedLine(reader, maxBytes)
+			if len(payload) > 0 {
 				s.pipeline.Ingest(pipeline.RawPacket{
 					Data:       payload,
-					SourceIP:   remoteAddr.IP,
-					SourcePort: uint16(remoteAddr.Port),
+					SourceIP:   remoteIP,
+					SourcePort: remotePort,
 					Protocol:   proto,
 					ReceivedAt: time.Now().UTC(),
 				})
 			}
 			if err != nil {
 				if err != io.EOF {
-					// Client closed or reset
+					// Client closed, timed out, or reset
 				}
 				return
 			}

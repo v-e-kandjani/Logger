@@ -18,10 +18,18 @@ import (
 
 // CacheEntry represents an item stored in memory
 type CacheEntry struct {
-	Value     []byte
-	ExpiresAt time.Time
-	SizeBytes int64
-	LastUsed  time.Time
+	Value            []byte
+	ExpiresAt        time.Time
+	SizeBytes        int64
+	lastUsedUnixNano atomic.Int64
+}
+
+func (e *CacheEntry) touch(t time.Time) {
+	e.lastUsedUnixNano.Store(t.UnixNano())
+}
+
+func (e *CacheEntry) lastUsedNano() int64 {
+	return e.lastUsedUnixNano.Load()
 }
 
 // CacheStats provides real-time telemetry on in-memory result caching
@@ -64,38 +72,50 @@ var (
 	defaultCacheOnce sync.Once
 )
 
-// GetResultCache returns the singleton cache configured to use up to 60% of available memory
+// GetResultCache returns the singleton cache configured to use up to 25% of available memory,
+// keeping ample headroom under Go's process-wide GOMEMLIMIT for ingestion and HTTP workloads.
 func GetResultCache() *ResultCache {
 	defaultCacheOnce.Do(func() {
-		defaultCache = NewResultCache(0.60) // 60% of available memory
+		defaultCache = NewResultCache(0.25)
 	})
 	return defaultCache
 }
 
 // NewResultCache creates a memory-bounded cache instance
 func NewResultCache(targetPercent float64) *ResultCache {
-	if targetPercent <= 0 || targetPercent > 0.90 {
-		targetPercent = 0.60
+	if targetPercent <= 0 || targetPercent > 0.50 {
+		targetPercent = 0.25
 	}
 
 	totalMB, availMB := readSystemMemory()
 	var budgetBytes int64
+	var memLimitBytes int64
 
 	if availMB > 0 {
 		budgetBytes = int64(availMB * targetPercent * 1024 * 1024)
+		memLimitBytes = int64(availMB * 0.75 * 1024 * 1024)
 	} else if totalMB > 0 {
 		budgetBytes = int64(totalMB * targetPercent * 0.5 * 1024 * 1024)
+		memLimitBytes = int64(totalMB * 0.75 * 1024 * 1024)
 	} else {
-		budgetBytes = 256 * 1024 * 1024 // 256 MB conservative fallback
+		budgetBytes = 128 * 1024 * 1024  // 128 MB conservative cache fallback
+		memLimitBytes = 512 * 1024 * 1024 // 512 MB conservative process fallback
 	}
 
-	// Minimum budget: 64 MB; Maximum: up to calculated limit
-	if budgetBytes < 64*1024*1024 {
-		budgetBytes = 64 * 1024 * 1024
+	// Minimum cache budget: 32 MB
+	if budgetBytes < 32*1024*1024 {
+		budgetBytes = 32 * 1024 * 1024
+	}
+	// Ensure process GOMEMLIMIT always leaves at least 2x headroom above cache budget (min 256 MB)
+	if memLimitBytes < 256*1024*1024 {
+		memLimitBytes = 256 * 1024 * 1024
+	}
+	if memLimitBytes < budgetBytes*2 {
+		memLimitBytes = budgetBytes * 2
 	}
 
-	// Configure Go runtime soft memory limit (GOMEMLIMIT) to cooperate with system RAM
-	debug.SetMemoryLimit(budgetBytes)
+	// Configure Go runtime soft memory limit (GOMEMLIMIT) independently of cache maxBytes
+	debug.SetMemoryLimit(memLimitBytes)
 
 	rc := &ResultCache{
 		items:        make(map[string]*CacheEntry),
@@ -107,8 +127,8 @@ func NewResultCache(targetPercent float64) *ResultCache {
 	}
 	rc.enabled.Store(true)
 
-	log.Printf("[ResultCache] In-memory acceleration initialized: max RAM budget = %.2f MB (%.0f%% of %.2f MB available RAM)",
-		float64(budgetBytes)/(1024*1024), rc.targetPct, availMB)
+	log.Printf("[ResultCache] In-memory acceleration initialized: cache budget = %.2f MB (%.0f%% of %.2f MB available RAM), GOMEMLIMIT = %.2f MB",
+		float64(budgetBytes)/(1024*1024), rc.targetPct, availMB, float64(memLimitBytes)/(1024*1024))
 
 	// Background eviction routine for expired entries every 30 seconds
 	go rc.cleanupRoutine()
@@ -155,7 +175,7 @@ func (c *ResultCache) Get(key string) ([]byte, bool) {
 	}
 
 	c.hits.Add(1)
-	entry.LastUsed = now
+	entry.touch(now)
 	return entry.Value, true
 }
 
@@ -187,12 +207,13 @@ func (c *ResultCache) Set(key string, value []byte, ttl time.Duration) {
 		c.evictOldestLocked()
 	}
 
-	c.items[key] = &CacheEntry{
+	entry := &CacheEntry{
 		Value:     value,
 		ExpiresAt: expiresAt,
 		SizeBytes: size,
-		LastUsed:  now,
 	}
+	entry.touch(now)
+	c.items[key] = entry
 	c.currentBytes += size
 }
 
@@ -281,12 +302,13 @@ func (c *ResultCache) Stats() CacheStats {
 
 func (c *ResultCache) evictOldestLocked() {
 	var oldestKey string
-	var oldestTime time.Time
+	var oldestNano int64
 
 	for k, v := range c.items {
-		if oldestKey == "" || v.LastUsed.Before(oldestTime) {
+		ts := v.lastUsedNano()
+		if oldestKey == "" || ts < oldestNano {
 			oldestKey = k
-			oldestTime = v.LastUsed
+			oldestNano = ts
 		}
 	}
 

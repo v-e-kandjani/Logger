@@ -316,3 +316,160 @@ func TestCorrelationEngine_MultiTenantIsolation(t *testing.T) {
 	}
 }
 
+func TestCorrelationEngine_StaleWindowPruning(t *testing.T) {
+	norm := normalizer.NewNormalizer()
+	engine := NewEngine(norm, nil)
+	defer engine.Stop()
+
+	staleTime := time.Now().UTC().Add(-2 * time.Hour)
+	for i := 0; i < 6; i++ {
+		engine.Evaluate(&models.NormalizedEvent{
+			EventID:       uuid.New(),
+			Timestamp:     staleTime.Add(time.Duration(i) * time.Second),
+			SourceIP:      "203.0.113.50",
+			EventCategory: "authentication",
+			EventAction:   "login-failed",
+			EventOutcome:  "failure",
+			Username:      "staleuser",
+			RawMessage:    "Failed password for staleuser",
+		})
+	}
+
+	engine.mu.RLock()
+	bucket := engine.buckets["default::AUTH-001::203.0.113.50"]
+	evCount := 0
+	if bucket != nil {
+		evCount = len(bucket.Events)
+	}
+	engine.mu.RUnlock()
+
+	if evCount != 0 {
+		t.Fatalf("expected all stale events outside sliding window to be pruned, got %d remaining", evCount)
+	}
+}
+
+func TestCorrelationEngine_ConcurrentEvaluateAndSubscribeRace(t *testing.T) {
+	norm := normalizer.NewNormalizer()
+	mock := &mockPersister{}
+	engine := NewEngine(norm, mock)
+	defer engine.Stop()
+
+	var wg sync.WaitGroup
+	// Concurrent event evaluators triggering active alert mutations & async persistence
+	for g := 0; g < 6; g++ {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			now := time.Now().UTC()
+			for i := 0; i < 40; i++ {
+				engine.Evaluate(&models.NormalizedEvent{
+					EventID:       uuid.New(),
+					Timestamp:     now.Add(time.Duration(i) * time.Millisecond),
+					SourceIP:      "198.51.100.200",
+					EventCategory: "authentication",
+					EventAction:   "login-failed",
+					EventOutcome:  "failure",
+					Username:      "admin",
+					RawMessage:    "Failed password burst",
+				})
+				if i%10 == 0 {
+					engine.DispatchDirectAlert(&models.SIEMAlert{
+						ID:       uuid.New(),
+						RuleID:   "DIRECT-TEST",
+						RuleName: "Direct Alert",
+						Severity: "HIGH",
+						Tenant:   "default",
+					})
+				}
+			}
+		}(g)
+	}
+
+	// Concurrent subscribers attaching/detaching while broadcasts occur
+	for s := 0; s < 3; s++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < 15; i++ {
+				ch := engine.SubscribeAlerts()
+				select {
+				case <-ch:
+				default:
+				}
+				engine.UnsubscribeAlerts(ch)
+			}
+		}()
+	}
+
+	wg.Wait()
+}
+
+type blockingPersister struct {
+	mockPersister
+	inLookup chan struct{}
+	release  chan struct{}
+}
+
+func (b *blockingPersister) GetActiveSIEMAlertByRuleAndGroup(ctx context.Context, ruleID, groupKey, tenant string) (*models.SIEMAlert, error) {
+	select {
+	case b.inLookup <- struct{}{}:
+	default:
+	}
+	select {
+	case <-b.release:
+	case <-ctx.Done():
+	}
+	return nil, nil
+}
+
+func TestCorrelationEngine_DBLookupDoesNotHoldMutex(t *testing.T) {
+	norm := normalizer.NewNormalizer()
+	bp := &blockingPersister{
+		inLookup: make(chan struct{}, 1),
+		release:  make(chan struct{}),
+	}
+	engine := NewEngine(norm, bp)
+	defer engine.Stop()
+
+	evalDone := make(chan struct{})
+	go func() {
+		engine.Evaluate(&models.NormalizedEvent{
+			EventID:       uuid.New(),
+			Timestamp:     time.Now().UTC(),
+			SourceIP:      "198.51.100.250",
+			EventCategory: "authentication",
+			EventAction:   "login-failed",
+			EventOutcome:  "failure",
+			Username:      "admin",
+			RawMessage:    "Failed password slow lookup",
+		})
+		close(evalDone)
+	}()
+
+	// Wait until the DB lookup is actively in progress
+	select {
+	case <-bp.inLookup:
+	case <-time.After(1 * time.Second):
+		t.Fatal("timed out waiting for DB lookup to start")
+	}
+
+	// Verify another goroutine can acquire engine.mu without being blocked by the slow DB query
+	lockDone := make(chan struct{})
+	go func() {
+		engine.mu.RLock()
+		_ = len(engine.rules)
+		engine.mu.RUnlock()
+		close(lockDone)
+	}()
+
+	select {
+	case <-lockDone:
+	case <-time.After(300 * time.Millisecond):
+		close(bp.release)
+		t.Fatal("engine mutex remained locked during GetActiveSIEMAlertByRuleAndGroup DB query")
+	}
+
+	close(bp.release)
+	<-evalDone
+}
+

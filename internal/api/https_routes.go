@@ -262,6 +262,9 @@ func (h *Handler) handleFQDNSettings(w http.ResponseWriter, r *http.Request) {
 	_ = h.pgDB.SaveSetting(ctx, https.SettingFQDNHost, req.Host)
 	_ = h.pgDB.SaveSetting(ctx, https.SettingFQDNEnforce, strconv.FormatBool(req.Enforce))
 	_ = h.pgDB.SaveSetting(ctx, https.SettingFQDNRedirect, strconv.FormatBool(req.Redirect))
+	if h.httpsMgr != nil {
+		h.httpsMgr.UpdateFQDNConfig(req.Enabled, req.Host, req.Enforce, req.Redirect)
+	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":  "ok",

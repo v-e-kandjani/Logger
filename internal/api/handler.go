@@ -811,7 +811,7 @@ func (h *Handler) WrapRootHandler(next http.Handler) http.Handler {
 		}
 
 		if h.httpsMgr != nil {
-			status := h.httpsMgr.GetStatus(r.Context())
+			status := h.httpsMgr.GetRedirectConfig()
 
 			// 1. HTTPS Redirect: If HTTPS is enabled with redirect, and connection is plain HTTP
 			isHTTP := r.TLS == nil && r.Header.Get("X-Forwarded-Proto") != "https"

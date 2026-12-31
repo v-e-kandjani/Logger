@@ -42,6 +42,7 @@ type WindowBucket struct {
 // Engine evaluates normalized events against correlation rules
 type Engine struct {
 	mu              sync.RWMutex
+	subMu           sync.RWMutex
 	normalizer      *normalizer.Normalizer
 	persister       AlertPersister
 	rules           map[string]*models.SIEMRule
@@ -49,7 +50,9 @@ type Engine struct {
 	catchAllRules   []*models.SIEMRule
 	buckets         map[string]*WindowBucket
 	subscribers     map[chan *models.SIEMAlert]struct{}
+	persistCh       chan *models.SIEMAlert
 	stopCh          chan struct{}
+	stopOnce        sync.Once
 }
 
 // DefaultRules returns the complete 72-rule detection catalog
@@ -66,6 +69,7 @@ func NewEngine(norm *normalizer.Normalizer, persister AlertPersister) *Engine {
 		rulesByCategory: make(map[string][]*models.SIEMRule),
 		buckets:         make(map[string]*WindowBucket),
 		subscribers:     make(map[chan *models.SIEMAlert]struct{}),
+		persistCh:       make(chan *models.SIEMAlert, 1024),
 		stopCh:          make(chan struct{}),
 	}
 
@@ -76,10 +80,23 @@ func NewEngine(norm *normalizer.Normalizer, persister AlertPersister) *Engine {
 	}
 	e.rebuildRuleIndexLocked()
 
-	// Start pruning loop
+	// Start pruning loop and serialized alert persistence worker
 	go e.pruningLoop()
+	go e.persistLoop()
 
 	return e
+}
+
+func cloneSIEMAlert(a *models.SIEMAlert) *models.SIEMAlert {
+	if a == nil {
+		return nil
+	}
+	cp := *a
+	if len(a.EvidenceLogs) > 0 {
+		cp.EvidenceLogs = make([]string, len(a.EvidenceLogs))
+		copy(cp.EvidenceLogs, a.EvidenceLogs)
+	}
+	return &cp
 }
 
 func (e *Engine) rebuildRuleIndexLocked() {
@@ -176,22 +193,33 @@ func (e *Engine) Evaluate(event *models.NormalizedEvent) {
 		bucketKey := fmt.Sprintf("%s::%s::%s", tenant, rule.ID, groupVal)
 		bucket, exists := e.buckets[bucketKey]
 		if !exists {
-			bucket = &WindowBucket{
-				RuleID:   rule.ID,
-				GroupKey: groupVal,
-				Tenant:   tenant,
-				Events:   make([]WindowEvent, 0, rule.Threshold*2),
-			}
-			// Attempt to restore active alert from database if engine just initialized or restarted
+			// Perform optional database lookup OUTSIDE the global mutex so slow DB I/O
+			// never blocks unrelated SIEM correlation or API reads.
+			var restoredAlert *models.SIEMAlert
 			if e.persister != nil {
+				e.mu.Unlock()
 				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 				if activeAlert, err := e.persister.GetActiveSIEMAlertByRuleAndGroup(ctx, rule.ID, groupVal, tenant); err == nil && activeAlert != nil {
-					bucket.ActiveAlert = activeAlert
-					bucket.LastFired = activeAlert.LastSeen
+					restoredAlert = cloneSIEMAlert(activeAlert)
 				}
 				cancel()
+				e.mu.Lock()
 			}
-			e.buckets[bucketKey] = bucket
+			// Re-check in case another goroutine created this bucket while unlocked
+			bucket, exists = e.buckets[bucketKey]
+			if !exists {
+				bucket = &WindowBucket{
+					RuleID:   rule.ID,
+					GroupKey: groupVal,
+					Tenant:   tenant,
+					Events:   make([]WindowEvent, 0, rule.Threshold*2),
+				}
+				if restoredAlert != nil {
+					bucket.ActiveAlert = restoredAlert
+					bucket.LastFired = restoredAlert.LastSeen
+				}
+				e.buckets[bucketKey] = bucket
+			}
 		}
 
 		// Append window event
@@ -202,17 +230,27 @@ func (e *Engine) Evaluate(event *models.NormalizedEvent) {
 			RawMessage: event.RawMessage,
 		})
 
-		// Prune events outside sliding window
+		// Prune events outside sliding window (including when all buffered events are stale)
 		cutoff := now.Add(-time.Duration(rule.TimeframeSeconds) * time.Second)
-		validIdx := 0
+		validIdx := len(bucket.Events)
 		for i, ev := range bucket.Events {
 			if ev.Timestamp.After(cutoff) {
 				validIdx = i
 				break
 			}
 		}
-		if validIdx > 0 {
-			bucket.Events = bucket.Events[validIdx:]
+		if validIdx == len(bucket.Events) {
+			for i := range bucket.Events {
+				bucket.Events[i] = WindowEvent{}
+			}
+			bucket.Events = bucket.Events[:0]
+		} else if validIdx > 0 {
+			remaining := len(bucket.Events) - validIdx
+			copy(bucket.Events[:remaining], bucket.Events[validIdx:])
+			for i := remaining; i < len(bucket.Events); i++ {
+				bucket.Events[i] = WindowEvent{}
+			}
+			bucket.Events = bucket.Events[:remaining]
 		}
 
 		// Check trigger condition
@@ -268,13 +306,14 @@ func (e *Engine) Evaluate(event *models.NormalizedEvent) {
 					}
 				}
 
-				// Persist update async
-				go e.persistAlert(active)
+				// Persist cloned snapshot via serialized background worker (prevents data races & goroutine storms)
+				snap := cloneSIEMAlert(active)
+				e.enqueuePersist(snap)
 
 				// Broadcast live alert update every 5 seconds to avoid websocket spam
 				if time.Since(bucket.LastFired) >= 5*time.Second {
 					bucket.LastFired = now
-					e.broadcastAlert(active)
+					e.broadcastAlert(snap)
 				}
 			}
 		}
@@ -383,11 +422,10 @@ func (e *Engine) triggerAlert(rule *models.SIEMRule, bucket *WindowBucket, event
 
 	bucket.ActiveAlert = alert
 
-	// Asynchronously save to DB
-	go e.persistAlert(alert)
-
-	// Broadcast alert to live subscribers
-	e.broadcastAlert(alert)
+	// Persist and broadcast immutable clone to prevent concurrent mutation races
+	snap := cloneSIEMAlert(alert)
+	e.enqueuePersist(snap)
+	e.broadcastAlert(snap)
 }
 
 // DispatchDirectAlert persists and broadcasts an alert generated from external sub-engines (e.g. FIM)
@@ -395,8 +433,31 @@ func (e *Engine) DispatchDirectAlert(alert *models.SIEMAlert) {
 	if alert == nil {
 		return
 	}
-	go e.persistAlert(alert)
-	e.broadcastAlert(alert)
+	snap := cloneSIEMAlert(alert)
+	e.enqueuePersist(snap)
+	e.broadcastAlert(snap)
+}
+
+func (e *Engine) enqueuePersist(alert *models.SIEMAlert) {
+	if alert == nil || e.persister == nil {
+		return
+	}
+	select {
+	case e.persistCh <- alert:
+	default:
+		// Persist queue saturated during extreme burst; drop oldest-style overflow without blocking correlation
+	}
+}
+
+func (e *Engine) persistLoop() {
+	for {
+		select {
+		case <-e.stopCh:
+			return
+		case alert := <-e.persistCh:
+			e.persistAlert(alert)
+		}
+	}
 }
 
 func (e *Engine) persistAlert(alert *models.SIEMAlert) {
@@ -414,21 +475,23 @@ func (e *Engine) persistAlert(alert *models.SIEMAlert) {
 // SubscribeAlerts attaches a live alert subscription channel
 func (e *Engine) SubscribeAlerts() chan *models.SIEMAlert {
 	ch := make(chan *models.SIEMAlert, 128)
-	e.mu.Lock()
+	e.subMu.Lock()
 	e.subscribers[ch] = struct{}{}
-	e.mu.Unlock()
+	e.subMu.Unlock()
 	return ch
 }
 
 // UnsubscribeAlerts removes a channel
 func (e *Engine) UnsubscribeAlerts(ch chan *models.SIEMAlert) {
-	e.mu.Lock()
+	e.subMu.Lock()
 	delete(e.subscribers, ch)
-	e.mu.Unlock()
+	e.subMu.Unlock()
 	close(ch)
 }
 
 func (e *Engine) broadcastAlert(alert *models.SIEMAlert) {
+	e.subMu.RLock()
+	defer e.subMu.RUnlock()
 	for ch := range e.subscribers {
 		select {
 		case ch <- alert:
@@ -461,7 +524,9 @@ func (e *Engine) pruningLoop() {
 
 // Stop cleanly terminates background tasks
 func (e *Engine) Stop() {
-	close(e.stopCh)
+	e.stopOnce.Do(func() {
+		close(e.stopCh)
+	})
 }
 
 // ToggleRule enables or disables a rule

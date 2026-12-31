@@ -75,12 +75,24 @@ type HTTPSStatus struct {
 	WebURL           string        `json:"web_url"`
 }
 
+// RedirectConfig holds the hot-path HTTP->HTTPS and FQDN redirect flags cached in memory.
+type RedirectConfig struct {
+	Enabled      bool
+	Port         int
+	RedirectHTTP bool
+	FQDNEnabled  bool
+	FQDNHost     string
+	FQDNEnforce  bool
+	FQDNRedirect bool
+}
+
 // Manager controls the HTTPS lifecycle, certificate hot-reloading, and FQDN governance
 type Manager struct {
 	mu          sync.Mutex
 	pgDB        *postgres.DB
 	currentCert atomic.Pointer[tls.Certificate]
 	currentMeta atomic.Pointer[CertMetadata]
+	redirectCfg atomic.Pointer[RedirectConfig]
 
 	server   *http.Server
 	listener net.Listener
@@ -93,10 +105,46 @@ type Manager struct {
 
 // NewManager initializes the HTTPS manager
 func NewManager(db *postgres.DB) *Manager {
-	return &Manager{
+	m := &Manager{
 		pgDB: db,
 		port: DefaultHTTPSPort,
 	}
+	m.redirectCfg.Store(&RedirectConfig{Port: DefaultHTTPSPort})
+	return m
+}
+
+// GetRedirectConfig returns cached HTTP/HTTPS/FQDN redirect flags without querying PostgreSQL.
+func (m *Manager) GetRedirectConfig() RedirectConfig {
+	if cfg := m.redirectCfg.Load(); cfg != nil {
+		return *cfg
+	}
+	return RedirectConfig{Port: DefaultHTTPSPort}
+}
+
+// UpdateFQDNConfig refreshes the in-memory FQDN redirect cache after settings updates.
+func (m *Manager) UpdateFQDNConfig(enabled bool, host string, enforce, redirect bool) {
+	cur := m.GetRedirectConfig()
+	cur.FQDNEnabled = enabled
+	cur.FQDNHost = strings.TrimSpace(host)
+	cur.FQDNEnforce = enforce
+	cur.FQDNRedirect = redirect
+	m.redirectCfg.Store(&cur)
+}
+
+func (m *Manager) storeRedirectConfigFromSettings(settings map[string]string) {
+	port := DefaultHTTPSPort
+	if p, err := strconv.Atoi(settings[SettingHTTPSPort]); err == nil && p > 0 {
+		port = p
+	}
+	m.redirectCfg.Store(&RedirectConfig{
+		Enabled:      settings[SettingHTTPSEnabled] == "true",
+		Port:         port,
+		RedirectHTTP: settings[SettingHTTPSRedirect] == "true",
+		FQDNEnabled:  settings[SettingFQDNEnabled] == "true",
+		FQDNHost:     strings.TrimSpace(settings[SettingFQDNHost]),
+		FQDNEnforce:  settings[SettingFQDNEnforce] == "true",
+		FQDNRedirect: settings[SettingFQDNRedirect] == "true",
+	})
 }
 
 // HasCertificate returns true if a valid TLS certificate is currently active in memory
@@ -120,6 +168,7 @@ func (m *Manager) Initialize(ctx context.Context, handler http.Handler) error {
 	if p, err := strconv.Atoi(settings[SettingHTTPSPort]); err == nil && p > 0 {
 		m.port = p
 	}
+	m.storeRedirectConfigFromSettings(settings)
 
 	certPEM := settings[SettingHTTPSCertPEM]
 	keyPEM := settings[SettingHTTPSKeyPEM]
@@ -478,6 +527,11 @@ func (m *Manager) ToggleHTTPS(ctx context.Context, enabled bool, port int, redir
 
 	m.enabled = enabled
 	m.port = port
+	cur := m.GetRedirectConfig()
+	cur.Enabled = enabled
+	cur.Port = port
+	cur.RedirectHTTP = redirect
+	m.redirectCfg.Store(&cur)
 
 	if enabled {
 		if m.currentCert.Load() == nil {
