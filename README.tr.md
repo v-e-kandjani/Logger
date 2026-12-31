@@ -253,6 +253,9 @@ Valtrivo LogSeal platformunu en son sürüme güncellemek için iki yöntem mevc
 - 🌐 [**Ağ Mimarisi ve Port Gereksinimleri**](docs/PORT_SPECIFICATIONS.tr.md) — Tam port matrisi, veritabanı loopback izolasyonu (PostgreSQL 5432 & ClickHouse 8123/9000), edge proxy daemon WAN çıkışı ve firewall kurulumu.
 - 🚀 [**Yükseltme ve Sıfır Veri Kaybı Bakım Kılavuzu**](UPGRADE.md) — Tek tıkla web güncellemeleri, otomatik yükseltme öncesi veritabanı anlık görüntüleri ve geri alma yönergeleri.
 
+- **v1.15.4** (SSL İncelemeli Güvenlik Duvarı & Saat Kayması için Docker Derleme Dayanıklılığı):
+  - `Dockerfile` içindeki `apk add` adımına, HTTPS sertifika doğrulaması başarısız olduğunda (kurumsal SSL inceleme veya saat kayması) Alpine'ın yerleşik RSA paket imzalarıyla doğrulanan HTTP yansısına otomatik geçiş ve ardından HTTPS'ye dönüş eklendi.
+
 - **v1.15.3** (Docker İçinde Tek Tıkla Web Arayüzü Güncellemesi Go 1.26 Derleme Düzeltmesi):
   - **Çalışma Zamanı Go 1.26 Araç Zinciri & Vendor Senkronizasyonu (`Dockerfile`, `internal/api/upgrade.go`)**: Alpine 3.20'nin eski `go1.22` paketi kaldırılarak derleyici aşamasındaki Go 1.26 ve `vendor/` klasörü konteyner içine eklendi; Web arayüzünden yapılan tek tıkla güncellemelerde Go arka ucunun eksiksiz derlenip yeniden başlaması sağlandı.
 

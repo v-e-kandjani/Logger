@@ -50,8 +50,13 @@ FROM alpine:3.20
 
 WORKDIR /opt/syslog-platform
 
-# Install runtime utilities, OpenJDK 17 for TÜBİTAK KamuSM, and git (Go 1.26 toolchain copied from builder stage below)
-RUN apk add --no-cache ca-certificates tzdata curl bash openjdk17-jre git
+# Install runtime utilities, OpenJDK 17 for TÜBİTAK KamuSM, and git (Go 1.26 toolchain copied from builder stage below).
+# Falls back to HTTP transport (packages are still cryptographically verified by Alpine's built-in /etc/apk/keys/ signatures)
+# if the host sits behind a corporate SSL-inspection firewall or has clock skew.
+RUN apk add --no-cache ca-certificates tzdata curl bash openjdk17-jre git || \
+    (sed -i 's|https://|http://|g' /etc/apk/repositories && \
+     apk add --no-cache ca-certificates tzdata curl bash openjdk17-jre git && \
+     sed -i 's|http://|https://|g' /etc/apk/repositories)
 
 # Copy matching Go 1.26 toolchain from builder stage so in-place Web UI upgrades compile cleanly
 COPY --from=builder /usr/local/go /usr/local/go
