@@ -141,7 +141,7 @@ func ApplyUpgrade(ctx context.Context, serverURL, downloadPath, targetVersion, e
 				restartScript := fmt.Sprintf(`ping 127.0.0.1 -n 2 > nul & (net stop LoggerAgent && net start LoggerAgent) || start "" "%s"`, execPath)
 				_ = exec.Command("cmd.exe", "/C", restartScript).Start()
 				go func() {
-					time.Sleep(500 * time.Millisecond)
+					time.Sleep(1500 * time.Millisecond)
 					os.Exit(0)
 				}()
 				return nil
@@ -174,7 +174,7 @@ del "%%%%~f0" > nul 2>&1
 
 		log.Printf("[LOGGER Auto-Updater] Detached helper launched. Exiting current process for binary swap...")
 		go func() {
-			time.Sleep(300 * time.Millisecond)
+			time.Sleep(1500 * time.Millisecond)
 			os.Exit(0)
 		}()
 		return nil
@@ -190,7 +190,7 @@ del "%%%%~f0" > nul 2>&1
 	if runtime.GOOS == "linux" {
 		// Attempt systemctl service restart first; fallback to direct process respawn if not managed by systemd
 		go func() {
-			time.Sleep(500 * time.Millisecond)
+			time.Sleep(1500 * time.Millisecond)
 			cmd := exec.Command("systemctl", "restart", "logger-agent")
 			if err := cmd.Run(); err != nil {
 				// Standalone or non-systemd fallback
@@ -204,7 +204,7 @@ del "%%%%~f0" > nul 2>&1
 		return nil
 	} else if runtime.GOOS == "darwin" {
 		go func() {
-			time.Sleep(500 * time.Millisecond)
+			time.Sleep(1500 * time.Millisecond)
 			cmd := exec.Command("launchctl", "kickstart", "-k", "system/com.valtrivo.logger-agent")
 			if err := cmd.Run(); err != nil {
 				respawnCmd := exec.Command(execPath, os.Args[1:]...)

@@ -9830,18 +9830,25 @@ async function triggerPatchScan() {
 }
 
 async function triggerAgentUpgradeAll() {
-    if (!confirm('Tüm bağlı uç nokta ajanları en son sürüme (v0.1.3) otomatik olarak güncellenecek. Devam etmek istiyor musunuz?')) {
+    const isEn = typeof currentLang !== 'undefined' && currentLang === 'en';
+    const confirmMsg = isEn
+        ? 'Queue verified remote upgrades to the latest agent release for all outdated endpoints?'
+        : 'Eski sürümdeki tüm bağlı uç nokta ajanları için doğrulanmış uzaktan yükseltme görevi kuyruğa alınsın mı?';
+    if (!confirm(confirmMsg)) {
         return;
     }
 
     try {
-        const res = await fetch('/api/v1/endpoint/agents/upgrade-all', { method: 'POST' });
-        if (!res.ok) throw new Error('Ajan güncellemesi tetiklenemedi');
+        const res = await fetch('/api/v1/endpoint/agents/upgrade-all', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
+        if (!res.ok) throw new Error(isEn ? 'Failed to trigger agent upgrade' : 'Ajan güncellemesi tetiklenemedi');
         const data = await res.json();
-        showToast('🚀 ' + (data.message || 'Tüm ajanlar için otomatik güncelleme emri iletildi.'), 'success');
+        const fallbackMsg = isEn
+            ? `Queued ${data.queued_count ?? 0} agent upgrade task(s) (target: ${data.target_version || 'latest'}).`
+            : 'Tüm ajanlar için otomatik güncelleme emri iletildi.';
+        showToast('🚀 ' + (isEn ? fallbackMsg : (data.message || fallbackMsg)), 'success');
         loadEndpointAgents();
     } catch (err) {
-        showToast('Hata: ' + err.message, 'error');
+        showToast((isEn ? 'Error: ' : 'Hata: ') + err.message, 'error');
     }
 }
 

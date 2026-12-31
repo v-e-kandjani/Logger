@@ -995,15 +995,7 @@ func (db *DB) UpdateAgentHeartbeat(ctx context.Context, hb models.AgentHeartbeat
 	// and we can provide a verified SHA-256 digest for the hosted binary.
 	latestAgentVer := version.LatestAgentVersion
 	if hb.AgentVersion != "" && version.IsAgentVersionNewer(latestAgentVer, hb.AgentVersion) {
-		binaryName := "logger-agent-linux-amd64"
-		if strings.EqualFold(osType, "windows") {
-			binaryName = "logger-agent-windows-amd64.exe"
-		} else if strings.EqualFold(osType, "darwin") {
-			binaryName = "logger-agent-darwin-universal"
-		} else if strings.EqualFold(arch, "arm64") {
-			binaryName = "logger-agent-linux-arm64"
-		}
-
+		binaryName := ResolveAgentBinaryName(osType, arch)
 		if checksum := getHostedAgentBinarySHA256(binaryName); checksum != "" {
 			resp.UpgradeAvailable = true
 			resp.TargetVersion = latestAgentVer
@@ -1015,6 +1007,64 @@ func (db *DB) UpdateAgentHeartbeat(ctx context.Context, hb models.AgentHeartbeat
 	return resp, nil
 }
 
+// ResolveAgentBinaryName maps an endpoint OS and architecture to the staged binary filename.
+func ResolveAgentBinaryName(osType, arch string) string {
+	switch {
+	case strings.EqualFold(osType, "windows"):
+		return "logger-agent-windows-amd64.exe"
+	case strings.EqualFold(osType, "darwin"):
+		return "logger-agent-darwin-universal"
+	case strings.EqualFold(arch, "arm64") || strings.EqualFold(arch, "aarch64"):
+		return "logger-agent-linux-arm64"
+	default:
+		return "logger-agent-linux-amd64"
+	}
+}
+
+// HostedAgentBinary describes a staged agent executable served from web/static/bin.
+type HostedAgentBinary struct {
+	Filename  string    `json:"filename"`
+	OS        string    `json:"os"`
+	Arch      string    `json:"arch"`
+	SizeBytes int64     `json:"size_bytes"`
+	SHA256    string    `json:"sha256"`
+	ModTime   time.Time `json:"mod_time,omitempty"`
+	Available bool      `json:"available"`
+}
+
+// GetHostedAgentBinaries inspects the server's staged agent binaries and returns their cached SHA-256 digests.
+func GetHostedAgentBinaries() []HostedAgentBinary {
+	specs := []struct {
+		filename string
+		osName   string
+		arch     string
+	}{
+		{"logger-agent-linux-amd64", "linux", "amd64"},
+		{"logger-agent-linux-arm64", "linux", "arm64"},
+		{"logger-agent-windows-amd64.exe", "windows", "amd64"},
+		{"logger-agent-darwin-universal", "darwin", "universal"},
+		{"logger-agent-darwin-arm64", "darwin", "arm64"},
+		{"logger-agent-darwin-amd64", "darwin", "amd64"},
+	}
+
+	out := make([]HostedAgentBinary, 0, len(specs))
+	for _, s := range specs {
+		item := HostedAgentBinary{
+			Filename: s.filename,
+			OS:       s.osName,
+			Arch:     s.arch,
+		}
+		if sum, size, mod, ok := getHostedAgentBinaryMeta(s.filename); ok {
+			item.Available = true
+			item.SHA256 = sum
+			item.SizeBytes = size
+			item.ModTime = mod
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
 type cachedBinaryHash struct {
 	modTime time.Time
 	size    int64
@@ -1024,6 +1074,14 @@ type cachedBinaryHash struct {
 var agentBinaryHashCache sync.Map
 
 func getHostedAgentBinarySHA256(binaryName string) string {
+	sum, _, _, ok := getHostedAgentBinaryMeta(binaryName)
+	if !ok {
+		return ""
+	}
+	return sum
+}
+
+func getHostedAgentBinaryMeta(binaryName string) (sum string, size int64, modTime time.Time, ok bool) {
 	candidates := []string{
 		filepath.Join("web", "static", "bin", binaryName),
 		filepath.Join("/opt/syslog-platform", "web", "static", "bin", binaryName),
@@ -1033,9 +1091,9 @@ func getHostedAgentBinarySHA256(binaryName string) string {
 		if err != nil || info.IsDir() || info.Size() == 0 {
 			continue
 		}
-		if cached, ok := agentBinaryHashCache.Load(p); ok {
-			if entry, ok := cached.(cachedBinaryHash); ok && entry.size == info.Size() && entry.modTime.Equal(info.ModTime()) {
-				return entry.sha256
+		if cached, hit := agentBinaryHashCache.Load(p); hit {
+			if entry, valid := cached.(cachedBinaryHash); valid && entry.size == info.Size() && entry.modTime.Equal(info.ModTime()) {
+				return entry.sha256, entry.size, entry.modTime, true
 			}
 		}
 		f, err := os.Open(p)
@@ -1048,15 +1106,107 @@ func getHostedAgentBinarySHA256(binaryName string) string {
 		if copyErr != nil {
 			continue
 		}
-		sum := hex.EncodeToString(h.Sum(nil))
+		digest := hex.EncodeToString(h.Sum(nil))
 		agentBinaryHashCache.Store(p, cachedBinaryHash{
 			modTime: info.ModTime(),
 			size:    info.Size(),
-			sha256:  sum,
+			sha256:  digest,
 		})
-		return sum
+		return digest, info.Size(), info.ModTime(), true
 	}
-	return ""
+	return "", 0, time.Time{}, false
+}
+
+// QueueAgentUpgrades queues explicit agent_upgrade tasks for one or all outdated agents in a tenant.
+func (db *DB) QueueAgentUpgrades(ctx context.Context, tenantSlug string, specificAgentID *uuid.UUID, targetVersion string, force bool, user string) (queued int, skipped int, taskIDs []string, err error) {
+	if targetVersion == "" {
+		targetVersion = version.LatestAgentVersion
+	}
+
+	query := `
+		SELECT id, tenant_slug, os_type, architecture, COALESCE(agent_version, '')
+		FROM endpoint_agents
+		WHERE ($1 = '' OR $1 = 'all' OR tenant_slug = $1)
+	`
+	args := []interface{}{tenantSlug}
+	if specificAgentID != nil && *specificAgentID != uuid.Nil {
+		query += ` AND id = $2`
+		args = append(args, *specificAgentID)
+	}
+
+	rows, qErr := db.pool.Query(ctx, query, args...)
+	if qErr != nil {
+		return 0, 0, nil, qErr
+	}
+	defer rows.Close()
+
+	type candidate struct {
+		id         uuid.UUID
+		tenantSlug string
+		osType     string
+		arch       string
+		curVersion string
+	}
+	var candidates []candidate
+	for rows.Next() {
+		var c candidate
+		if scanErr := rows.Scan(&c.id, &c.tenantSlug, &c.osType, &c.arch, &c.curVersion); scanErr == nil {
+			candidates = append(candidates, c)
+		}
+	}
+	rows.Close()
+
+	for _, c := range candidates {
+		if !force && c.curVersion != "" && !version.IsAgentVersionNewer(targetVersion, c.curVersion) {
+			skipped++
+			continue
+		}
+
+		// Avoid stacking duplicate pending/running upgrade tasks for the same agent
+		var existing int
+		_ = db.pool.QueryRow(ctx, `
+			SELECT COUNT(*)
+			FROM endpoint_tasks
+			WHERE agent_id = $1 AND task_type = 'agent_upgrade' AND status IN ('pending', 'running')
+		`, c.id).Scan(&existing)
+		if existing > 0 {
+			skipped++
+			continue
+		}
+
+		binaryName := ResolveAgentBinaryName(c.osType, c.arch)
+		checksum := getHostedAgentBinarySHA256(binaryName)
+		if checksum == "" {
+			skipped++
+			continue
+		}
+
+		payloadJSON, _ := json.Marshal(map[string]interface{}{
+			"target_version":  targetVersion,
+			"download_url":    "/static/bin/" + binaryName,
+			"checksum_sha256": checksum,
+			"force":           force,
+		})
+
+		task := &models.EndpointTask{
+			ID:          uuid.New(),
+			TenantSlug:  c.tenantSlug,
+			AgentID:     c.id,
+			TaskType:    "agent_upgrade",
+			PayloadJSON: payloadJSON,
+			Status:      "pending",
+			CreatedBy:   user,
+			ScheduledAt: time.Now().UTC(),
+		}
+		if created, cErr := db.CreateEndpointTask(ctx, task); cErr == nil && created != nil {
+			queued++
+			taskIDs = append(taskIDs, created.ID.String())
+		} else {
+			skipped++
+		}
+	}
+
+	return queued, skipped, taskIDs, nil
 }
 
 // ListAgents returns agents filtered by tenant

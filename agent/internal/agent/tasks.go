@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/syslog-platform/logger/agent/internal/updater"
 	"github.com/syslog-platform/logger/agent/internal/version"
 	"github.com/syslog-platform/logger/internal/models"
 )
@@ -176,6 +177,26 @@ func (a *Agent) executeTask(ctx context.Context, task models.EndpointTask) {
 			sub.Status = "completed"
 		}
 
+	case "agent_upgrade":
+		var payload struct {
+			TargetVersion  string `json:"target_version"`
+			DownloadURL    string `json:"download_url"`
+			ChecksumSHA256 string `json:"checksum_sha256"`
+			Force          bool   `json:"force"`
+		}
+		_ = json.Unmarshal(task.PayloadJSON, &payload)
+
+		exitCode, stdout, stderr, err := a.executeAgentUpgrade(ctx, payload.TargetVersion, payload.DownloadURL, payload.ChecksumSHA256, payload.Force)
+		sub.ExitCode = exitCode
+		sub.Stdout = stdout
+		sub.Stderr = stderr
+		if err != nil {
+			sub.Status = "failed"
+			sub.ErrorMessage = err.Error()
+		} else {
+			sub.Status = "completed"
+		}
+
 	default:
 		sub.Status = "failed"
 		sub.ExitCode = 1
@@ -214,6 +235,42 @@ func ValidatePatchID(patchID string) error {
 		return fmt.Errorf("invalid patch_id %q: only alphanumeric, '.', '_', ':', '+', '-' allowed", patchID)
 	}
 	return nil
+}
+
+func (a *Agent) executeAgentUpgrade(ctx context.Context, targetVersion, downloadURL, checksumSHA256 string, force bool) (int, string, string, error) {
+	targetVersion = strings.TrimSpace(targetVersion)
+	downloadURL = strings.TrimSpace(downloadURL)
+	checksumSHA256 = strings.TrimSpace(checksumSHA256)
+
+	if downloadURL == "" {
+		return 1, "", "download_url is required", fmt.Errorf("download_url is required")
+	}
+	if !force && targetVersion != "" && !version.IsNewer(targetVersion, version.Version) {
+		msg := fmt.Sprintf("Agent is already running %s (target: %s); no upgrade required.", version.Version, targetVersion)
+		return 0, msg, "", nil
+	}
+
+	a.upgradeMu.Lock()
+	if a.isUpgrading {
+		a.upgradeMu.Unlock()
+		return 0, "Agent upgrade already in progress.", "", nil
+	}
+	// Explicit operator-triggered upgrade clears previous failure cooldown
+	a.lastUpgradeFailedVersion = ""
+	a.isUpgrading = true
+	a.lastUpgradeAttempt = time.Now()
+	a.upgradeMu.Unlock()
+
+	upgradeClient := a.client.CloneHTTPClient(3 * time.Minute)
+	if err := updater.ApplyUpgrade(ctx, a.cfg.ServerURL, downloadURL, targetVersion, checksumSHA256, upgradeClient); err != nil {
+		a.upgradeMu.Lock()
+		a.lastUpgradeFailedVersion = targetVersion
+		a.isUpgrading = false
+		a.upgradeMu.Unlock()
+		return 1, "", err.Error(), err
+	}
+
+	return 0, fmt.Sprintf("Agent binary verified (SHA-256) and upgraded from %s to %s; restarting daemon.", version.Version, targetVersion), "", nil
 }
 
 func (a *Agent) executePatchInstall(ctx context.Context, patchID, customCmd string) (int, string, string, error) {

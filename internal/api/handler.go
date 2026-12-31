@@ -416,7 +416,9 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 
 	mux.HandleFunc("/api/v1/endpoint/tasks", h.requireAuth(h.handleEndpointTasks))
 	mux.HandleFunc("/api/v1/endpoint/tasks/", h.requireAuth(h.handleEndpointTaskDetail))
+	mux.HandleFunc("/api/v1/endpoint/agents/upgrade", h.requireRoles(h.handleEndpointAgentUpgradeOne, "Security Analyst", "TenantAdmin"))
 	mux.HandleFunc("/api/v1/endpoint/agents/upgrade-all", h.requireRoles(h.handleEndpointAgentUpgradeAll, "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/endpoint/agents/binaries", h.requireAuth(h.handleEndpointAgentBinaries))
 	mux.HandleFunc("/api/v1/endpoint/agents/cleanup-duplicates", h.requireRoles(h.handleEndpointAgentsMergeDuplicates, "Security Analyst", "TenantAdmin"))
 	mux.HandleFunc("/api/v1/endpoint/policies", h.requireWriteRoles(h.handleEndpointPolicies, "Security Analyst", "TenantAdmin"))
 	mux.HandleFunc("/api/v1/endpoint/policies/", h.requireWriteRoles(h.handleEndpointPolicyDetail, "Security Analyst", "TenantAdmin"))

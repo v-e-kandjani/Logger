@@ -6,6 +6,7 @@ import (
 	"log"
 	"math/rand"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/syslog-platform/logger/agent/internal/collector"
@@ -41,6 +42,7 @@ type Agent struct {
 	netmonScanner            *netmon.Scanner
 	ransomTicker             *time.Ticker
 	shield                   *ransomware.Shield
+	upgradeMu                sync.Mutex
 	isUpgrading              bool
 	lastUpgradeAttempt       time.Time
 	lastUpgradeFailedVersion string
@@ -325,23 +327,30 @@ func (a *Agent) sendHeartbeat(ctx context.Context) {
 	}
 
 	// Auto-Update check: server offers newer version (strictly newer, with failure cooldown)
-	if resp.UpgradeAvailable && resp.TargetVersion != "" && version.IsNewer(resp.TargetVersion, version.Version) && !a.isUpgrading {
-		if a.lastUpgradeFailedVersion == resp.TargetVersion && time.Since(a.lastUpgradeAttempt) < 15*time.Minute {
-			// Do not re-attempt failed upgrade continuously on every heartbeat
-			return
+	if resp.UpgradeAvailable && resp.TargetVersion != "" && version.IsNewer(resp.TargetVersion, version.Version) {
+		a.upgradeMu.Lock()
+		inCooldown := a.lastUpgradeFailedVersion == resp.TargetVersion && time.Since(a.lastUpgradeAttempt) < 15*time.Minute
+		canStart := !a.isUpgrading && !inCooldown
+		if canStart {
+			a.isUpgrading = true
+			a.lastUpgradeAttempt = time.Now()
 		}
-		a.isUpgrading = true
-		a.lastUpgradeAttempt = time.Now()
-		go func() {
-			log.Printf("[LOGGER Agent] Server offered auto-upgrade to %s (Current: %s). Starting verified download...",
-				resp.TargetVersion, version.Version)
-			upgradeClient := a.client.CloneHTTPClient(3 * time.Minute)
-			if err := updater.ApplyUpgrade(context.Background(), a.cfg.ServerURL, resp.DownloadURL, resp.TargetVersion, resp.ChecksumSHA256, upgradeClient); err != nil {
-				log.Printf("[LOGGER Auto-Updater] Upgrade failed: %v", err)
-				a.lastUpgradeFailedVersion = resp.TargetVersion
-				a.isUpgrading = false
-			}
-		}()
+		a.upgradeMu.Unlock()
+
+		if canStart {
+			go func(targetVer, dlURL, checksum string) {
+				log.Printf("[LOGGER Agent] Server offered auto-upgrade to %s (Current: %s). Starting verified download...",
+					targetVer, version.Version)
+				upgradeClient := a.client.CloneHTTPClient(3 * time.Minute)
+				if err := updater.ApplyUpgrade(context.Background(), a.cfg.ServerURL, dlURL, targetVer, checksum, upgradeClient); err != nil {
+					log.Printf("[LOGGER Auto-Updater] Upgrade failed: %v", err)
+					a.upgradeMu.Lock()
+					a.lastUpgradeFailedVersion = targetVer
+					a.isUpgrading = false
+					a.upgradeMu.Unlock()
+				}
+			}(resp.TargetVersion, resp.DownloadURL, resp.ChecksumSHA256)
+		}
 	}
 
 	// Remote task execution (Patch remediation, scans, safe reboots)

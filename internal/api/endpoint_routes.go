@@ -961,22 +961,111 @@ func (h *Handler) handleEndpointTaskDetail(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusOK, task)
 }
 
-// handleEndpointAgentUpgradeAll broadcasts an in-place upgrade trigger for all outdated agents
+// handleEndpointAgentUpgradeAll queues explicit agent_upgrade tasks for all outdated agents in scope.
 func (h *Handler) handleEndpointAgentUpgradeAll(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
 		return
 	}
 
+	var req struct {
+		Force bool `json:"force"`
+	}
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&req)
+	}
+
+	tenant := h.tenantScope(r)
 	targetVer := version.LatestAgentVersion
+	username := h.currentUsername(r)
+
+	queued, skipped, taskIDs, err := h.pgDB.QueueAgentUpgrades(r.Context(), tenant, nil, targetVer, req.Force, username)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed queueing agent upgrades: " + err.Error()})
+		return
+	}
+
 	h.recordAudit(r, "ENDPOINT_AGENTS_UPGRADE_ALL", "endpoint/agents", "SUCCESS", map[string]interface{}{
 		"target_version": targetVer,
+		"tenant":         tenant,
+		"queued_count":   queued,
+		"skipped_count":  skipped,
+		"force":          req.Force,
 	})
 
-	writeJSON(w, http.StatusOK, map[string]string{
+	msg := fmt.Sprintf("%d ajan için %s sürümüne uzaktan yükseltme görevi kuyruğa alındı (%d güncel/atlandı).", queued, targetVer, skipped)
+	if queued == 0 {
+		msg = fmt.Sprintf("Yükseltme bekleyen eski sürüm ajan bulunamadı (Hedef: %s, atlanan: %d).", targetVer, skipped)
+	}
+
+	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"status":         "upgrade_triggered",
 		"target_version": targetVer,
-		"message":        fmt.Sprintf("Tüm uç noktalar bağlı oldukları sunucu üzerinden %s sürümüne otomatik güncelleniyor.", targetVer),
+		"queued_count":   queued,
+		"skipped_count":  skipped,
+		"task_ids":       taskIDs,
+		"binaries":       postgres.GetHostedAgentBinaries(),
+		"message":        msg,
+	})
+}
+
+// handleEndpointAgentUpgradeOne queues an explicit agent_upgrade task for a single endpoint agent.
+func (h *Handler) handleEndpointAgentUpgradeOne(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var req struct {
+		AgentID string `json:"agent_id"`
+		Force   bool   `json:"force"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json: " + err.Error()})
+		return
+	}
+
+	agentID, err := uuid.Parse(strings.TrimSpace(req.AgentID))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid agent_id"})
+		return
+	}
+
+	tenant := h.tenantScope(r)
+	targetVer := version.LatestAgentVersion
+	username := h.currentUsername(r)
+
+	queued, skipped, taskIDs, err := h.pgDB.QueueAgentUpgrades(r.Context(), tenant, &agentID, targetVer, req.Force, username)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed queueing agent upgrade: " + err.Error()})
+		return
+	}
+
+	h.recordAudit(r, "ENDPOINT_AGENT_UPGRADE", "endpoint/agent/"+agentID.String(), "SUCCESS", map[string]interface{}{
+		"agent_id":       agentID.String(),
+		"target_version": targetVer,
+		"queued_count":   queued,
+		"force":          req.Force,
+	})
+
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"status":         "upgrade_triggered",
+		"target_version": targetVer,
+		"queued_count":   queued,
+		"skipped_count":  skipped,
+		"task_ids":       taskIDs,
+	})
+}
+
+// handleEndpointAgentBinaries returns the staged cross-platform agent binaries and their SHA-256 digests.
+func (h *Handler) handleEndpointAgentBinaries(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"latest_version": version.LatestAgentVersion,
+		"binaries":       postgres.GetHostedAgentBinaries(),
 	})
 }
 
