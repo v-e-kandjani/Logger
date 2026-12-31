@@ -4,7 +4,7 @@ const translations = {
         // Brand & Header
         app_name: "Valtrivo LogSeal",
         tenant_ctx_label: "Aktif Kiracı",
-        app_version: "v1.17.1",
+        app_version: "v1.17.2",
         btn_dl_win_setup_exe: "🪟 Windows Setup (.exe) İndir",
         btn_dl_mac_dmg: "🍏 macOS Installer (.dmg) İndir",
         btn_dl_mac_pkg: "📦 macOS Paketi (.pkg) İndir",
@@ -934,6 +934,7 @@ const translations = {
         cap_comp_int_daily: "Günlük (Varsayılan — günde 1 dosya, ~%15 daha küçük)",
         cap_comp_ret_lbl: "5651 Arşiv Saklama (Gün, 0=Sınırsız)",
         cap_btn_purge_old_5651: "30 Günden Eski 5651 Arşivleri Sil",
+        cap_confirm_purge_old_5651: "Belirtilen günden eski tüm 5651 arşiv dosyaları ve yan dosyaları diskten kalıcı olarak silinsin mi?",
         cap_comp_compact_lbl: "Kompakt 5651 JSONL (raw_message birebir korunur)",
         cap_comp_saved: "Arşiv sıkıştırma ayarları kaydedildi.",
         cap_comp_done_lbl: "Tamamlandı",
@@ -2327,7 +2328,7 @@ const translations = {
         // Brand & Header
         app_name: "Valtrivo LogSeal",
         tenant_ctx_label: "Active Tenant",
-        app_version: "v1.17.1",
+        app_version: "v1.17.2",
         btn_dl_win_setup_exe: "🪟 Download Windows Setup (.exe)",
         btn_dl_mac_dmg: "🍏 Download macOS Installer (.dmg)",
         btn_dl_mac_pkg: "📦 Download macOS Package (.pkg)",
@@ -3257,6 +3258,7 @@ const translations = {
         cap_comp_int_daily: "Daily (Default — 1 file/day, ~15% smaller)",
         cap_comp_ret_lbl: "5651 Archive Retention (Days, 0=Forever)",
         cap_btn_purge_old_5651: "Delete >30d 5651 Archives",
+        cap_confirm_purge_old_5651: "Permanently delete all 5651 archive files and sidecars older than the configured retention days?",
         cap_comp_compact_lbl: "Compact 5651 JSONL (raw_message kept 100% verbatim)",
         cap_comp_saved: "Archive compression settings saved.",
         cap_comp_done_lbl: "Completed",

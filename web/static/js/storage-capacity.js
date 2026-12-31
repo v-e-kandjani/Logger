@@ -356,8 +356,10 @@
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ file_key: fileKey })
             });
-            const data = await res.json();
-            if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+            const raw = await res.text();
+            let data = {};
+            try { data = raw ? JSON.parse(raw) : {}; } catch (_) {}
+            if (!res.ok) throw new Error(data.error || raw || `HTTP ${res.status}`);
             const okMsg = `${tr('cap_deleted_freed', 'Silindi, kazanılan alan')}: ${fmtBytes(data.freed_bytes || 0)}`;
             if (typeof showToast === 'function') showToast(okMsg, 'success');
             await window.loadStorageArtifactFiles();
@@ -369,28 +371,45 @@
     };
 
     window.purgeStorageArtifacts = async function (action) {
+        const retDaysInput = parseInt(document.getElementById('comp-archive-retention-days')?.value || '30', 10);
+        const retDays = (!isNaN(retDaysInput) && retDaysInput > 0) ? retDaysInput : 30;
         const confirmMap = {
-            purge_custom_exports: tr('cap_confirm_purge_exports', 'Tüm özel dışa aktarma dosyaları (ZIP/JSONL/CSV) diskten silinsin mi? (Resmi 5651 saatlik arşivleri korunur)'),
-            purge_support_tars: tr('cap_confirm_purge_tars', 'Tüm destek/tanılama TAR.GZ paketleri diskten silinsin mi?')
+            purge_custom_exports: tr('cap_confirm_purge_exports', 'Tüm özel dışa aktarma dosyaları (ZIP/JSONL/CSV) diskten silinsin mi? (Resmi 5651 arşivleri korunur)'),
+            purge_support_tars: tr('cap_confirm_purge_tars', 'Tüm destek/tanılama TAR.GZ paketleri diskten silinsin mi?'),
+            purge_old_5651_archives: `${tr('cap_confirm_purge_old_5651', 'Belirtilen günden eski tüm 5651 arşiv dosyaları ve yan dosyaları diskten kalıcı olarak silinsin mi?')} (>${retDays} ${tr('cap_day_short', 'gün')})`
         };
         if (!confirm(confirmMap[action] || 'Delete selected files?')) return;
+        const resEl = action === 'purge_old_5651_archives' ? document.getElementById('comp-arch-result') : null;
+        if (resEl) { resEl.style.color = 'var(--text-muted)'; resEl.textContent = tr('cap_optimizing', 'Siliniyor...'); }
         try {
+            const payload = { action };
+            if (action === 'purge_old_5651_archives') {
+                payload.retention_days = retDays;
+            }
             const res = await fetch('/api/v1/system/storage/files/delete', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ action })
+                body: JSON.stringify(payload)
             });
-            const data = await res.json();
-            if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+            const raw = await res.text();
+            let data = {};
+            try { data = raw ? JSON.parse(raw) : {}; } catch (_) {}
+            if (!res.ok) throw new Error(data.error || raw || `HTTP ${res.status}`);
             const okMsg = `${data.deleted_count || 0} ${tr('cap_files_unit', 'dosya')} ${tr('cap_deleted_freed', 'silindi, kazanılan alan')}: ${fmtBytes(data.freed_bytes || 0)}`;
+            if (resEl) {
+                resEl.style.color = '#34d399';
+                resEl.textContent = okMsg;
+            }
             if (typeof showToast === 'function') showToast(okMsg, 'success');
             await window.loadStorageArtifactFiles();
             await window.loadStorageCapacityPlanner();
         } catch (e) {
+            if (resEl) { resEl.style.color = '#f87171'; resEl.textContent = e.message; }
             if (typeof showToast === 'function') showToast(e.message, 'error');
             else alert(e.message);
         }
     };
+    window.purgeStoredArtifactGroup = window.purgeStorageArtifacts;
 
     function renderStorageCapacity(data) {
         const disk = data.disk || {};

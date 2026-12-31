@@ -599,8 +599,9 @@ func (h *Handler) handleStorageFileDelete(w http.ResponseWriter, r *http.Request
 		return
 	}
 	var req struct {
-		FileKey string `json:"file_key"`
-		Action  string `json:"action"` // purge_custom_exports, purge_support_tars, purge_expired_reports
+		FileKey       string `json:"file_key"`
+		Action        string `json:"action"` // purge_custom_exports, purge_support_tars, purge_expired_reports, purge_old_5651_archives
+		RetentionDays int    `json:"retention_days,omitempty"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
@@ -673,7 +674,10 @@ func (h *Handler) handleStorageFileDelete(w http.ResponseWriter, r *http.Request
 		return
 
 	case "purge_old_5651_archives":
-		retDays := h.resolve5651RetentionDays(r.Context())
+		retDays := req.RetentionDays
+		if retDays <= 0 {
+			retDays = h.resolve5651RetentionDays(r.Context())
+		}
 		if retDays <= 0 {
 			retDays = Default5651ArchiveRetentionDays
 		}

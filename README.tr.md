@@ -253,6 +253,9 @@ Valtrivo LogSeal platformunu en son sürüme güncellemek için iki yöntem mevc
 - 🌐 [**Ağ Mimarisi ve Port Gereksinimleri**](docs/PORT_SPECIFICATIONS.tr.md) — Tam port matrisi, veritabanı loopback izolasyonu (PostgreSQL 5432 & ClickHouse 8123/9000), edge proxy daemon WAN çıkışı ve firewall kurulumu.
 - 🚀 [**Yükseltme ve Sıfır Veri Kaybı Bakım Kılavuzu**](UPGRADE.md) — Tek tıkla web güncellemeleri, otomatik yükseltme öncesi veritabanı anlık görüntüleri ve geri alma yönergeleri.
 
+- **v1.17.2** (30 Günden Eski 5651 Arşiv Silme Butonu Onarımı):
+  - `web/templates/index.html` içindeki `onclick` fonksiyon adı uyuşmazlığı (`purgeStoredArtifactGroup` -> `purgeStorageArtifacts('purge_old_5651_archives')`) düzeltildi, dosya yöneticisi araç çubuğuna da eklendi, TR/EN onay metni ile canlı sonuç göstergesi bağlandı ve seçili `retention_days` değerinin `POST /api/v1/system/storage/files/delete` ucuna iletilmesi sağlandı.
+
 - **v1.17.1** (Varsayılan Günlük 5651 Arşivleme, 30 Günlük Otomatik 5651 Arşiv Temizliği & Tek Seferlik ClickHouse Geçmiş Sıkıştırma):
   - Varsayılan 5651 arşivleme aralığı **Günlük (Daily)** olarak değiştirildi ve mevcut kurulumlar için tek seferlik otomatik geçiş eklendi.
   - 30 günden eski 5651 arşivlerini (`.jsonl.gz`/`.jsonl.zst`, `.sha256`/`.zd`/`.tst` yan dosyaları, boş tarih klasörleri ve PostgreSQL kayıtları dahil) açılışta, günlük arka plan görevinde ve isteğe bağlı butonla silen yapılandırılabilir **30 günlük saklama politikası** (`archive_retention_days`, varsayılan `30`, `0` = sınırsız) eklendi.

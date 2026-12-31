@@ -264,6 +264,9 @@ curl -O -J "http://localhost:8080/api/v1/archives/download?id=<ARCHIVE_ID>&type=
 - 🌐 [**Network Architecture & Port Specifications**](docs/PORT_SPECIFICATIONS.md) — Complete port matrix, database loopback isolation (PostgreSQL 5432 & ClickHouse 8123/9000), edge proxy daemon WAN egress, and firewall setup.
 - 🚀 [**Upgrade & Zero-Data-Loss Maintenance Guide**](UPGRADE.md) — 1-click web upgrades, automated pre-upgrade database snapshots, and rollback instructions.
 
+- **v1.17.2** (Fix >30d 5651 Archive Delete Button Handler):
+  - Fixed the `onclick` handler name mismatch (`purgeStoredArtifactGroup` -> `purgeStorageArtifacts('purge_old_5651_archives')`) in `web/templates/index.html`, added the **Delete >30d 5651 Archives** button to the file cleanup toolbar as well, added TR/EN confirmation text + live result readout, and passed the active `retention_days` value to `POST /api/v1/system/storage/files/delete`.
+
 - **v1.17.1** (Daily 5651 Default Interval, 30-Day 5651 Archive Auto-Pruning & Automatic One-Time ClickHouse Compaction):
   - Switched default 5651 archive sealing interval to **Daily** (`internal/config/config.go`, `config/config.yaml`, `internal/archive/compression.go`, Settings & Storage UI) with a one-time startup migration for existing installations.
   - Added **30-day automatic retention pruning** (`archive_retention_days`, default `30`, `0` = keep forever) via `PruneOld5651Archives` (removes 5651 archive payloads, `.sha256`/`.zd`/`.tst`/manifest sidecars, empty date directories, and expired `log_archives` rows on startup, daily hygiene loop, and on-demand `purge_old_5651_archives` button).
