@@ -253,6 +253,10 @@ Valtrivo LogSeal platformunu en son sürüme güncellemek için iki yöntem mevc
 - 🌐 [**Ağ Mimarisi ve Port Gereksinimleri**](docs/PORT_SPECIFICATIONS.tr.md) — Tam port matrisi, veritabanı loopback izolasyonu (PostgreSQL 5432 & ClickHouse 8123/9000), edge proxy daemon WAN çıkışı ve firewall kurulumu.
 - 🚀 [**Yükseltme ve Sıfır Veri Kaybı Bakım Kılavuzu**](UPGRADE.md) — Tek tıkla web güncellemeleri, otomatik yükseltme öncesi veritabanı anlık görüntüleri ve geri alma yönergeleri.
 
+- **v1.14.6** (Arayüz Kaydırma Düzeltmesi — Ekran Boyutuna Uyumlu Kaydırılabilir Modallar, Kesilmeyen Paneller ve Tablolar):
+  - **Kaydırılabilir Modal Pencereler (`web/static/css/components.css`)**: `.modal` üzerine `max-height: calc(100vh - 32px); display: flex; flex-direction: column`, başlık/alt bilgi sabitleme ve `.modal-body` üzerine `flex: 1 1 auto; min-height: 0; overflow-y: auto` eklenerek tüm açılır pencerelerin kesilmeden kaydırılması sağlandı.
+  - **Panel, Tablo ve Ana İçerik Alanları (`web/static/css/components.css`, `web/static/css/dashboard.css`)**: `.panel` üzerindeki `overflow: hidden` kuralı `overflow-x: auto; overflow-y: visible` olarak güncellendi, `.table-container` yatay kaydırma ve `.main-content` dikey kaydırma sınırları (`min-width: 0; min-height: 0; height: 100vh`) düzeltildi.
+
 - **v1.14.5** (Sadeleştirilmiş 6 Sütunlu Tıklanabilir Uç Nokta Listesi & Birleşik Uç Nokta Yönetim Modalı):
   - **Sade Ajanlar Listesi (`web/templates/index.html`, `web/static/js/app.js`, `web/static/css/endpoint.css`)**: Ajanlar tablosu yalnızca 6 temel sütuna (`Uç Nokta / Hostname`, `İşletim Sistemi`, `Ajan Sürümü`, `Cihaz Sağlığı`, `Donanım (CPU / RAM / Disk)`, `Durum`) indirildi ve her satır tıklanabilir hale getirildi.
   - **Birleşik Uç Nokta Yönetim Modalı (`inspectEndpointAgent`)**: Herhangi bir uç noktaya tıklandığında açılan modal içine tek tıkla **RDP / SSH**, **Uzak Kabuk**, **Dry-Run**, **Güvenlik Yamaları**, **Tümünü Yükselt**, **Ajanı Güncelle**, **Aktif Müdahale**, **İlke Ata**, **Reboot** ve o uç noktaya ait bekleyen yamaların tek tıkla kurulum listesi (%100 TR/EN) eklendi.

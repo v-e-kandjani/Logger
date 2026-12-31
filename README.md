@@ -264,6 +264,10 @@ curl -O -J "http://localhost:8080/api/v1/archives/download?id=<ARCHIVE_ID>&type=
 - 🌐 [**Network Architecture & Port Specifications**](docs/PORT_SPECIFICATIONS.md) — Complete port matrix, database loopback isolation (PostgreSQL 5432 & ClickHouse 8123/9000), edge proxy daemon WAN egress, and firewall setup.
 - 🚀 [**Upgrade & Zero-Data-Loss Maintenance Guide**](UPGRADE.md) — 1-click web upgrades, automated pre-upgrade database snapshots, and rollback instructions.
 
+- **v1.14.6** (UI Scrollability Fix — Viewport-Bounded Scrollable Modals, Non-Clipping Panels & Tables):
+  - **Scrollable Modals (`web/static/css/components.css`)**: Added `display: flex; flex-direction: column; max-height: calc(100vh - 32px); max-width: calc(100vw - 32px)` on `.modal`, pinned `.modal-header`/`.modal-footer`, and enforced `flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain` on `.modal-body` with `flex-shrink: 0` on direct children so every modal window scrolls cleanly without clipping content.
+  - **Panels, Tables & Main Content (`web/static/css/components.css`, `web/static/css/dashboard.css`)**: Replaced `.panel { overflow: hidden }` with `overflow-x: auto; overflow-y: visible`, enforced horizontal table scrolling on `.table-container`, and added `min-width: 0; min-height: 0; height: 100vh` to `.main-content`.
+
 - **v1.14.5** (Clean 6-Column Clickable Endpoints List & Unified Per-Endpoint Command Center Modal):
   - **Streamlined Agents List (`web/templates/index.html`, `web/static/js/app.js`, `web/static/css/endpoint.css`)**: Simplified the Agents table to the 6 core operational columns (`Endpoint / Hostname`, `Operating System`, `Agent Version`, `Device Health`, `Hardware (CPU / RAM / Disk)`, `Status`) with clickable master-detail rows.
   - **Per-Endpoint Command Center Modal (`inspectEndpointAgent`)**: Clicking any endpoint row opens its unified detail & operations modal featuring 1-click **RDP / SSH**, **Remote Shell**, **Patch Dry-Run**, **Security Patch**, **Upgrade All**, **Upgrade Agent**, **Active Response**, **Policy**, **Reboot**, plus a live per-endpoint pending patches list with 1-click install (100% TR/EN).
