@@ -35,6 +35,21 @@ func (db *DB) EnsurePAMSchema(ctx context.Context) error {
 	CREATE INDEX IF NOT EXISTS idx_pam_credentials_tenant ON pam_credentials(tenant_slug);
 	CREATE INDEX IF NOT EXISTS idx_pam_credentials_agent ON pam_credentials(agent_id);
 	CREATE INDEX IF NOT EXISTS idx_pam_credentials_group ON pam_credentials(group_id);
+
+	CREATE TABLE IF NOT EXISTS pam_settings (
+		tenant_slug VARCHAR(64) PRIMARY KEY,
+		default_resolution VARCHAR(32) NOT NULL DEFAULT 'auto',
+		default_rdp_security VARCHAR(16) NOT NULL DEFAULT 'any',
+		idle_timeout_minutes INT NOT NULL DEFAULT 30,
+		max_concurrent_sessions INT NOT NULL DEFAULT 20,
+		enable_clipboard BOOLEAN NOT NULL DEFAULT TRUE,
+		allow_credential_reveal BOOLEAN NOT NULL DEFAULT TRUE,
+		require_reason BOOLEAN NOT NULL DEFAULT FALSE,
+		allowed_ports VARCHAR(255) NOT NULL DEFAULT '22,3389,5900,5985,5986',
+		native_proxy_ip_lock BOOLEAN NOT NULL DEFAULT TRUE,
+		updated_by VARCHAR(128) NOT NULL DEFAULT 'system',
+		updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+	);
 	`
 	_, err := db.pool.Exec(ctx, schema)
 	return err
@@ -245,4 +260,113 @@ func (db *DB) RecordPAMCredentialUse(ctx context.Context, id uuid.UUID) {
 		SET use_count = use_count + 1, last_used_at = NOW()
 		WHERE id = $1
 	`, id)
+}
+
+// DefaultPAMSettings returns safe default Remote Connection & Light PAM policy values.
+func DefaultPAMSettings(tenantSlug string) *models.PAMSettings {
+	if tenantSlug == "" || tenantSlug == "all" {
+		tenantSlug = "default"
+	}
+	return &models.PAMSettings{
+		TenantSlug:            tenantSlug,
+		DefaultResolution:     "auto",
+		DefaultRDPSecurity:    "any",
+		IdleTimeoutMinutes:    30,
+		MaxConcurrentSessions: 20,
+		EnableClipboard:       true,
+		AllowCredentialReveal: true,
+		RequireReason:         false,
+		AllowedPorts:          "22,3389,5900,5985,5986",
+		NativeProxyIPLock:     true,
+		UpdatedBy:             "system",
+	}
+}
+
+// GetPAMSettings retrieves the persisted PAM & Remote Connection policy for a tenant, falling back to safe defaults.
+func (db *DB) GetPAMSettings(ctx context.Context, tenantSlug string) (*models.PAMSettings, error) {
+	if tenantSlug == "" || tenantSlug == "all" {
+		tenantSlug = "default"
+	}
+	s := DefaultPAMSettings(tenantSlug)
+	err := db.pool.QueryRow(ctx, `
+		SELECT
+			tenant_slug, default_resolution, default_rdp_security,
+			idle_timeout_minutes, max_concurrent_sessions,
+			enable_clipboard, allow_credential_reveal, require_reason,
+			allowed_ports, native_proxy_ip_lock, updated_by, updated_at
+		FROM pam_settings
+		WHERE tenant_slug = $1
+	`, tenantSlug).Scan(
+		&s.TenantSlug, &s.DefaultResolution, &s.DefaultRDPSecurity,
+		&s.IdleTimeoutMinutes, &s.MaxConcurrentSessions,
+		&s.EnableClipboard, &s.AllowCredentialReveal, &s.RequireReason,
+		&s.AllowedPorts, &s.NativeProxyIPLock, &s.UpdatedBy, &s.UpdatedAt,
+	)
+	if err != nil {
+		return s, nil
+	}
+	return s, nil
+}
+
+// UpsertPAMSettings persists per-tenant Remote Connection & Light PAM policy settings.
+func (db *DB) UpsertPAMSettings(ctx context.Context, s *models.PAMSettings) (*models.PAMSettings, error) {
+	if s == nil {
+		return nil, errors.New("settings required")
+	}
+	if s.TenantSlug == "" || s.TenantSlug == "all" {
+		s.TenantSlug = "default"
+	}
+	switch strings.TrimSpace(s.DefaultResolution) {
+	case "auto", "1280x720", "1280x800", "1440x900", "1600x900", "1920x1080", "2560x1440", "3840x2160":
+	default:
+		s.DefaultResolution = "auto"
+	}
+	switch strings.ToLower(strings.TrimSpace(s.DefaultRDPSecurity)) {
+	case "any", "nla", "tls", "rdp":
+		s.DefaultRDPSecurity = strings.ToLower(strings.TrimSpace(s.DefaultRDPSecurity))
+	default:
+		s.DefaultRDPSecurity = "any"
+	}
+	if s.IdleTimeoutMinutes < 5 {
+		s.IdleTimeoutMinutes = 5
+	} else if s.IdleTimeoutMinutes > 480 {
+		s.IdleTimeoutMinutes = 480
+	}
+	if s.MaxConcurrentSessions < 1 {
+		s.MaxConcurrentSessions = 1
+	} else if s.MaxConcurrentSessions > 200 {
+		s.MaxConcurrentSessions = 200
+	}
+	if strings.TrimSpace(s.AllowedPorts) == "" {
+		s.AllowedPorts = "22,3389,5900,5985,5986"
+	}
+	s.UpdatedAt = time.Now().UTC()
+
+	_, err := db.pool.Exec(ctx, `
+		INSERT INTO pam_settings (
+			tenant_slug, default_resolution, default_rdp_security,
+			idle_timeout_minutes, max_concurrent_sessions,
+			enable_clipboard, allow_credential_reveal, require_reason,
+			allowed_ports, native_proxy_ip_lock, updated_by, updated_at
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+		ON CONFLICT (tenant_slug) DO UPDATE SET
+			default_resolution = EXCLUDED.default_resolution,
+			default_rdp_security = EXCLUDED.default_rdp_security,
+			idle_timeout_minutes = EXCLUDED.idle_timeout_minutes,
+			max_concurrent_sessions = EXCLUDED.max_concurrent_sessions,
+			enable_clipboard = EXCLUDED.enable_clipboard,
+			allow_credential_reveal = EXCLUDED.allow_credential_reveal,
+			require_reason = EXCLUDED.require_reason,
+			allowed_ports = EXCLUDED.allowed_ports,
+			native_proxy_ip_lock = EXCLUDED.native_proxy_ip_lock,
+			updated_by = EXCLUDED.updated_by,
+			updated_at = EXCLUDED.updated_at
+	`, s.TenantSlug, s.DefaultResolution, s.DefaultRDPSecurity,
+		s.IdleTimeoutMinutes, s.MaxConcurrentSessions,
+		s.EnableClipboard, s.AllowCredentialReveal, s.RequireReason,
+		s.AllowedPorts, s.NativeProxyIPLock, s.UpdatedBy, s.UpdatedAt)
+	if err != nil {
+		return nil, err
+	}
+	return s, nil
 }

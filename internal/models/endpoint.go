@@ -487,6 +487,22 @@ type PAMCredential struct {
 	UpdatedAt     time.Time  `json:"updated_at"`
 }
 
+// PAMSettings holds per-tenant Remote Connection & Light PAM governance policies.
+type PAMSettings struct {
+	TenantSlug            string    `json:"tenant_slug"`
+	DefaultResolution     string    `json:"default_resolution"`      // auto, 1280x800, 1440x900, 1600x900, 1920x1080, 2560x1440, 3840x2160
+	DefaultRDPSecurity    string    `json:"default_rdp_security"`    // any, nla, tls, rdp
+	IdleTimeoutMinutes    int       `json:"idle_timeout_minutes"`    // 5..480 (default 30)
+	MaxConcurrentSessions int       `json:"max_concurrent_sessions"` // 1..200 (default 20)
+	EnableClipboard       bool      `json:"enable_clipboard"`        // true = allow copy/paste in HTML5 RDP
+	AllowCredentialReveal bool      `json:"allow_credential_reveal"` // false = strict zero-exposure mode (auto-inject only)
+	RequireReason         bool      `json:"require_reason"`          // true = break-glass ticket/reason mandatory
+	AllowedPorts          string    `json:"allowed_ports"`           // CSV allowlist (default 22,3389,5900,5985,5986)
+	NativeProxyIPLock     bool      `json:"native_proxy_ip_lock"`    // true = bind native TCP proxy to requesting analyst IP
+	UpdatedBy             string    `json:"updated_by"`
+	UpdatedAt             time.Time `json:"updated_at"`
+}
+
 type PatchComplianceSummary struct {
 	CompliancePct       float64 `json:"compliance_pct"`
 	TotalPatches        int     `json:"total_patches"`

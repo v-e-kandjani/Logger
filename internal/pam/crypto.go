@@ -20,14 +20,23 @@ const encPrefix = "v1:"
 
 // Vault provides AES-256-GCM authenticated encryption for Light PAM credentials.
 type Vault struct {
-	mu  sync.RWMutex
-	key []byte
+	mu        sync.RWMutex
+	key       []byte
+	keySource string
+}
+
+// KeySource returns how the vault master key was loaded ("env" or "keyfile").
+func (v *Vault) KeySource() string {
+	if v == nil || v.keySource == "" {
+		return "unknown"
+	}
+	return v.keySource
 }
 
 // NewVault initializes the PAM vault using PAM_MASTER_KEY env var or a persisted 0600 key file.
 func NewVault(keyFilePath string) (*Vault, error) {
 	if envKey := strings.TrimSpace(os.Getenv("PAM_MASTER_KEY")); envKey != "" {
-		return &Vault{key: deriveKey32(envKey)}, nil
+		return &Vault{key: deriveKey32(envKey), keySource: "env"}, nil
 	}
 
 	if strings.TrimSpace(keyFilePath) == "" {
@@ -37,7 +46,7 @@ func NewVault(keyFilePath string) (*Vault, error) {
 	if raw, err := os.ReadFile(keyFilePath); err == nil {
 		trimmed := strings.TrimSpace(string(raw))
 		if trimmed != "" {
-			return &Vault{key: deriveKey32(trimmed)}, nil
+			return &Vault{key: deriveKey32(trimmed), keySource: "keyfile"}, nil
 		}
 	}
 
@@ -54,12 +63,12 @@ func NewVault(keyFilePath string) (*Vault, error) {
 	// Best-effort persist; if running in read-only test dir, still operate in memory
 	_ = os.WriteFile(keyFilePath, []byte(hexKey+"\n"), 0600)
 
-	return &Vault{key: keyBytes}, nil
+	return &Vault{key: keyBytes, keySource: "keyfile"}, nil
 }
 
 // NewVaultWithKey creates a deterministic Vault instance for unit tests.
 func NewVaultWithKey(secret string) *Vault {
-	return &Vault{key: deriveKey32(secret)}
+	return &Vault{key: deriveKey32(secret), keySource: "test"}
 }
 
 func defaultKeyFilePath() string {

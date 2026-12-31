@@ -58,6 +58,7 @@ func (h *Handler) handleRemoteNativeProxyStart(w http.ResponseWriter, r *http.Re
 		TargetPort   int    `json:"target_port"` // optional override (validated against allowlist)
 		Username     string `json:"username"`    // optional prefill for .rdp file / ssh command
 		CredentialID string `json:"credential_id"`
+		Reason       string `json:"reason"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
@@ -69,8 +70,13 @@ func (h *Handler) handleRemoteNativeProxyStart(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	// Optional Light PAM credential prefill (username/domain only; password stays in vault)
+	// Optional Light PAM credential prefill & policy enforcement
 	tenant := h.tenantScope(r)
+	pamCfg, _ := h.pgDB.GetPAMSettings(r.Context(), tenant)
+	if pamCfg != nil && pamCfg.RequireReason && strings.TrimSpace(req.Reason) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Access reason / ticket justification is required by PAM policy."})
+		return
+	}
 	if credStr := strings.TrimSpace(req.CredentialID); credStr != "" {
 		if credID, cErr := uuid.Parse(credStr); cErr == nil {
 			if cred, _, _, gErr := h.pgDB.GetPAMCredentialSecrets(r.Context(), tenant, credID); gErr == nil && cred != nil {
@@ -121,6 +127,17 @@ func (h *Handler) handleRemoteNativeProxyStart(w http.ResponseWriter, r *http.Re
 	sourceIP := getClientIP(r)
 	sessionID := uuid.New()
 
+	idleTimeout := tunnel.DefaultIdleTimeout
+	allowedIP := sourceIP
+	if pamCfg != nil {
+		if pamCfg.IdleTimeoutMinutes >= 5 {
+			idleTimeout = time.Duration(pamCfg.IdleTimeoutMinutes) * time.Minute
+		}
+		if !pamCfg.NativeProxyIPLock {
+			allowedIP = ""
+		}
+	}
+
 	ts := &tunnel.Session{
 		ID:          sessionID,
 		TenantSlug:  agent.TenantSlug,
@@ -132,7 +149,7 @@ func (h *Handler) handleRemoteNativeProxyStart(w http.ResponseWriter, r *http.Re
 		CreatedBy:   username,
 		SourceIP:    sourceIP,
 		CreatedAt:   time.Now().UTC(),
-		IdleTimeout: tunnel.DefaultIdleTimeout,
+		IdleTimeout: idleTimeout,
 	}
 	if err := h.tunnelHub.CreateSession(ts); err != nil {
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": err.Error()})
@@ -157,7 +174,7 @@ func (h *Handler) handleRemoteNativeProxyStart(w http.ResponseWriter, r *http.Re
 	entry, err := h.tcpProxyMgr.StartNativeProxy(
 		h.tunnelHub,
 		ts,
-		sourceIP,
+		allowedIP,
 		func() {
 			_ = h.pgDB.MarkRemoteAccessSessionActive(context.Background(), sessionID)
 		},
@@ -210,8 +227,9 @@ func (h *Handler) handleRemoteNativeProxyStart(w http.ResponseWriter, r *http.Re
 		"protocol":       dbProtocol,
 		"target_port":    targetPort,
 		"proxy_port":     entry.ListenPort,
-		"allowed_ip":     sourceIP,
+		"allowed_ip":     allowedIP,
 		"dispatched_via": dispatchedVia,
+		"reason":         strings.TrimSpace(req.Reason),
 	})
 
 	sshUser := strings.TrimSpace(req.Username)
@@ -287,6 +305,7 @@ func (h *Handler) handleRemoteHTML5Start(w http.ResponseWriter, r *http.Request)
 		Height       int    `json:"height"`
 		DPI          int    `json:"dpi"`
 		Security     string `json:"security"` // any, nla, tls, rdp
+		Reason       string `json:"reason"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
@@ -299,6 +318,14 @@ func (h *Handler) handleRemoteHTML5Start(w http.ResponseWriter, r *http.Request)
 	}
 
 	tenant := h.tenantScope(r)
+	pamCfg, _ := h.pgDB.GetPAMSettings(r.Context(), tenant)
+	if pamCfg != nil && pamCfg.RequireReason && strings.TrimSpace(req.Reason) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Access reason / ticket justification is required by PAM policy."})
+		return
+	}
+	if strings.TrimSpace(req.Security) == "" && pamCfg != nil && pamCfg.DefaultRDPSecurity != "" {
+		req.Security = pamCfg.DefaultRDPSecurity
+	}
 
 	// Zero-Exposure Light PAM Injection: decrypt credential purely in backend RAM (never sent to browser)
 	if credStr := strings.TrimSpace(req.CredentialID); credStr != "" {
@@ -388,6 +415,15 @@ func (h *Handler) handleRemoteHTML5Start(w http.ResponseWriter, r *http.Request)
 	sourceIP := getClientIP(r)
 	sessionID := uuid.New()
 
+	idleTimeout := tunnel.DefaultIdleTimeout
+	disableClipboard := false
+	if pamCfg != nil {
+		if pamCfg.IdleTimeoutMinutes >= 5 {
+			idleTimeout = time.Duration(pamCfg.IdleTimeoutMinutes) * time.Minute
+		}
+		disableClipboard = !pamCfg.EnableClipboard
+	}
+
 	ts := &tunnel.Session{
 		ID:          sessionID,
 		TenantSlug:  agent.TenantSlug,
@@ -399,7 +435,7 @@ func (h *Handler) handleRemoteHTML5Start(w http.ResponseWriter, r *http.Request)
 		CreatedBy:   username,
 		SourceIP:    sourceIP,
 		CreatedAt:   time.Now().UTC(),
-		IdleTimeout: tunnel.DefaultIdleTimeout,
+		IdleTimeout: idleTimeout,
 	}
 	if err := h.tunnelHub.CreateSession(ts); err != nil {
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": err.Error()})
@@ -408,18 +444,19 @@ func (h *Handler) handleRemoteHTML5Start(w http.ResponseWriter, r *http.Request)
 
 	// Store ephemeral credentials in RAM only (consumed once when WS connects; never logged or persisted)
 	h.guacStore.Put(&tunnel.GuacConnectParams{
-		SessionID:  sessionID.String(),
-		TenantSlug: agent.TenantSlug,
-		Protocol:   proto,
-		Username:   req.Username,
-		Password:   req.Password,
-		Domain:     req.Domain,
-		Width:      req.Width,
-		Height:     req.Height,
-		DPI:        req.DPI,
-		Security:   req.Security,
-		IgnoreCert: true,
-		ExpiresAt:  time.Now().UTC().Add(2 * time.Minute),
+		SessionID:        sessionID.String(),
+		TenantSlug:       agent.TenantSlug,
+		Protocol:         proto,
+		Username:         req.Username,
+		Password:         req.Password,
+		Domain:           req.Domain,
+		Width:            req.Width,
+		Height:           req.Height,
+		DPI:              req.DPI,
+		Security:         req.Security,
+		IgnoreCert:       true,
+		DisableClipboard: disableClipboard,
+		ExpiresAt:        time.Now().UTC().Add(2 * time.Minute),
 	})
 
 	dbSess := &models.RemoteAccessSession{
@@ -472,6 +509,7 @@ func (h *Handler) handleRemoteHTML5Start(w http.ResponseWriter, r *http.Request)
 		"rdp_username":   req.Username,
 		"source_ip":      sourceIP,
 		"dispatched_via": dispatchedVia,
+		"reason":         strings.TrimSpace(req.Reason),
 	})
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{

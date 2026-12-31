@@ -398,6 +398,16 @@ function switchTab(tab, targetSectionId = null) {
         }
     }
 
+    // Manage remote-pam nav group open state
+    const remotePamGroup = document.getElementById('nav-group-remote-pam');
+    if (remotePamGroup) {
+        if (tab === 'remote-pam') {
+            remotePamGroup.classList.add('open');
+        } else {
+            remotePamGroup.classList.remove('open');
+        }
+    }
+
     // Auto-expand parent section group if user navigates to a tab inside a collapsed section
     if (typeof ensureActiveNavSectionExpanded === 'function') {
         ensureActiveNavSectionExpanded(tab);
@@ -423,6 +433,11 @@ function switchTab(tab, targetSectionId = null) {
             loadEndpointAgents();
             loadEndpointTokens();
             switchEndpointSubSection(targetSectionId || currentEndpointSection || 'endpoint-sec-dashboard');
+        }
+        if (tab === 'remote-pam') {
+            if (typeof switchRemotePAMSubSection === 'function') {
+                switchRemotePAMSubSection(targetSectionId || window.currentRemotePAMSection || 'pam-sec-targets');
+            }
         }
         if (tab === 'devices') loadDevices();
         if (tab === 'unregistered') loadUnregisteredSources();
@@ -589,6 +604,13 @@ function initNavigation() {
                     return;
                 }
             }
+            if (tab === 'remote-pam') {
+                const group = document.getElementById('nav-group-remote-pam');
+                if (group && item.classList.contains('active')) {
+                    group.classList.toggle('open');
+                    return;
+                }
+            }
             switchTab(tab);
         });
     });
@@ -612,6 +634,15 @@ function initNavigation() {
         });
     });
 
+    const pamSubItems = document.querySelectorAll('#nav-submenu-remote-pam .nav-subitem');
+    pamSubItems.forEach(sub => {
+        sub.addEventListener('click', (e) => {
+            e.preventDefault();
+            const targetId = sub.getAttribute('data-pam-target');
+            switchTab('remote-pam', targetId);
+        });
+    });
+
     // 3. In-Pane Subnav Buttons
     const subnavBtns = document.querySelectorAll('.settings-subnav-btn');
     subnavBtns.forEach(btn => {
@@ -628,6 +659,17 @@ function initNavigation() {
             e.preventDefault();
             const targetId = btn.getAttribute('data-target');
             switchEndpointSubSection(targetId);
+        });
+    });
+
+    const pamNavBtns = document.querySelectorAll('.pam-nav-btn');
+    pamNavBtns.forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            e.preventDefault();
+            const targetId = btn.getAttribute('data-pam-target');
+            if (typeof switchRemotePAMSubSection === 'function') {
+                switchRemotePAMSubSection(targetId);
+            }
         });
     });
 
@@ -3457,8 +3499,9 @@ window.onLanguageChanged = (lang) => {
             else if (currentEndpointSection === 'endpoint-sec-usb') loadEndpointUSB();
             else if (currentEndpointSection === 'endpoint-sec-edr') loadEndpointEDR();
             else if (currentEndpointSection === 'endpoint-sec-network') loadEndpointNetwork();
-            else if (currentEndpointSection === 'endpoint-sec-pam' && typeof loadPAMVault === 'function') loadPAMVault();
         }
+    } else if (activeTab === 'remote-pam') {
+        if (typeof refreshActiveRemotePAMSection === 'function') refreshActiveRemotePAMSection();
     } else if (activeTab === 'health') {
         if (typeof loadHealthTelemetry === 'function') loadHealthTelemetry();
     } else if (activeTab === 'users') {
@@ -8821,8 +8864,6 @@ function switchEndpointSubSection(targetId) {
         loadEndpointRansomware();
     } else if (targetId === 'endpoint-sec-policies') {
         loadEndpointPolicies();
-    } else if (targetId === 'endpoint-sec-pam') {
-        if (typeof window.loadPAMVault === 'function') window.loadPAMVault();
     }
 }
 

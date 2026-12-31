@@ -29,10 +29,11 @@ type GuacConnectParams struct {
 	Domain     string
 	Width      int
 	Height     int
-	DPI        int
-	Security   string // any, nla, tls, rdp
-	IgnoreCert bool
-	ExpiresAt  time.Time
+	DPI              int
+	Security         string // any, nla, tls, rdp
+	IgnoreCert       bool
+	DisableClipboard bool
+	ExpiresAt        time.Time
 }
 
 // GuacParamStore holds ephemeral one-time connect credentials in RAM only.
@@ -301,7 +302,11 @@ func BridgeGuacamoleWS(
 		"enable-wallpaper":  "false",
 		"enable-theming":    "true",
 		"enable-font-smoothing": "true",
-		"server-layout":     "",
+		"server-layout":         "",
+	}
+	if params.DisableClipboard {
+		argValues["disable-copy"] = "true"
+		argValues["disable-paste"] = "true"
 	}
 
 	// Build dynamic connect instruction matching exact order guacd advertised in `args`

@@ -109,6 +109,11 @@ func (h *Handler) handleRemoteShellStart(w http.ResponseWriter, r *http.Request)
 	sourceIP := getClientIP(r)
 	sessionID := uuid.New()
 
+	idleTimeout := tunnel.DefaultIdleTimeout
+	if pamCfg, _ := h.pgDB.GetPAMSettings(r.Context(), tenant); pamCfg != nil && pamCfg.IdleTimeoutMinutes >= 5 {
+		idleTimeout = time.Duration(pamCfg.IdleTimeoutMinutes) * time.Minute
+	}
+
 	ts := &tunnel.Session{
 		ID:          sessionID,
 		TenantSlug:  agent.TenantSlug,
@@ -120,7 +125,7 @@ func (h *Handler) handleRemoteShellStart(w http.ResponseWriter, r *http.Request)
 		CreatedBy:   username,
 		SourceIP:    sourceIP,
 		CreatedAt:   time.Now().UTC(),
-		IdleTimeout: tunnel.DefaultIdleTimeout,
+		IdleTimeout: idleTimeout,
 	}
 	if err := h.tunnelHub.CreateSession(ts); err != nil {
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": err.Error()})

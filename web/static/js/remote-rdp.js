@@ -80,11 +80,16 @@
         if (nativeResult) nativeResult.style.display = 'none';
         const sshResult = document.getElementById('ssh-native-result');
         if (sshResult) sshResult.style.display = 'none';
+        const reasonInput = document.getElementById('rdp-access-reason');
+        if (reasonInput) reasonInput.value = '';
 
         switchRemoteDesktopTab('html5');
         modal.style.display = 'flex';
         if (typeof window.loadPAMCredentialsForLauncher === 'function') {
             window.loadPAMCredentialsForLauncher(agentId);
+        }
+        if (typeof window.applyPAMDefaultsToLauncher === 'function') {
+            window.applyPAMDefaultsToLauncher();
         }
 
         // Probe server capabilities (guacd status & proxy port range)
@@ -148,7 +153,8 @@
                     protocol: 'rdp',
                     target_port: 3389,
                     username: user,
-                    credential_id: credentialId
+                    credential_id: credentialId,
+                    reason: (document.getElementById('rdp-access-reason')?.value || '').trim()
                 })
             });
             const data = await parseJSONResponse(res);
@@ -206,7 +212,8 @@
                     protocol: 'ssh',
                     target_port: 22,
                     username: user,
-                    credential_id: credentialId
+                    credential_id: credentialId,
+                    reason: (document.getElementById('rdp-access-reason')?.value || '').trim()
                 })
             });
             const data = await parseJSONResponse(res);
@@ -291,7 +298,8 @@
                     domain: resolvedCredId ? '' : domain,
                     security,
                     width,
-                    height
+                    height,
+                    reason: (document.getElementById('rdp-access-reason')?.value || '').trim()
                 })
             });
             const data = await parseJSONResponse(res);

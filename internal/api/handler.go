@@ -454,10 +454,11 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/endpoint/remote/sessions", h.requireAuth(h.handleRemoteSessionsList))
 	mux.HandleFunc("/api/v1/endpoint/remote/sessions/terminate", h.requireRoles(h.handleRemoteSessionTerminate, "Security Analyst", "TenantAdmin"))
 
-	// Light PAM Encrypted Credential Vault (RDP / SSH Credentials)
+	// Light PAM Encrypted Credential Vault & Remote Connection Governance Settings
 	mux.HandleFunc("/api/v1/pam/credentials", h.requireRoles(h.handlePAMCredentials, "Security Analyst", "TenantAdmin"))
 	mux.HandleFunc("/api/v1/pam/credentials/reveal", h.requireRoles(h.handlePAMCredentialReveal, "Security Analyst", "TenantAdmin"))
 	mux.HandleFunc("/api/v1/pam/credentials/", h.requireRoles(h.handlePAMCredentialDetail, "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/pam/settings", h.requireWriteRoles(h.handlePAMSettings, "TenantAdmin"))
 	mux.HandleFunc("/api/v1/endpoint/agents/upgrade", h.requireRoles(h.handleEndpointAgentUpgradeOne, "Security Analyst", "TenantAdmin"))
 	mux.HandleFunc("/api/v1/endpoint/agents/upgrade-all", h.requireRoles(h.handleEndpointAgentUpgradeAll, "Security Analyst", "TenantAdmin"))
 	mux.HandleFunc("/api/v1/endpoint/agents/binaries", h.requireAuth(h.handleEndpointAgentBinaries))

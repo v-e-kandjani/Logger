@@ -5,12 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Valtrivo LogSeal - Merkezi Log Yönetimi ve Zaman Damgalama</title>
     <link rel="icon" type="image/svg+xml" href="/static/images/favicon.svg">
-    <link rel="stylesheet" href="/static/css/tokens.css?v=1.14.10">
-    <link rel="stylesheet" href="/static/css/theme.css?v=1.14.10">
-    <link rel="stylesheet" href="/static/css/dashboard.css?v=1.14.10">
-    <link rel="stylesheet" href="/static/css/components.css?v=1.14.10">
-    <link rel="stylesheet" href="/static/css/endpoint.css?v=1.14.10">
-    <link rel="stylesheet" href="/static/css/reports.css?v=1.14.10">
+    <link rel="stylesheet" href="/static/css/tokens.css?v=1.14.11">
+    <link rel="stylesheet" href="/static/css/theme.css?v=1.14.11">
+    <link rel="stylesheet" href="/static/css/dashboard.css?v=1.14.11">
+    <link rel="stylesheet" href="/static/css/components.css?v=1.14.11">
+    <link rel="stylesheet" href="/static/css/endpoint.css?v=1.14.11">
+    <link rel="stylesheet" href="/static/css/reports.css?v=1.14.11">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
@@ -25,7 +25,7 @@
                     <img id="sidebar-brand-logo" src="/static/images/logo.svg" width="34" height="34" alt="Valtrivo LogSeal" style="display: block;">
                 </div>
                 <div class="brand-text">
-                    <h2>Valtrivo LogSeal <span class="badge badge-secondary" id="brand-version" style="font-size: 10px; font-weight: 600; vertical-align: middle;">v1.14.10</span></h2>
+                    <h2>Valtrivo LogSeal <span class="badge badge-secondary" id="brand-version" style="font-size: 10px; font-weight: 600; vertical-align: middle;">v1.14.11</span></h2>
                     <span style="font-size: 11px; color: var(--text-muted); display: block; margin-top: 2px;" data-i18n="app_subtitle">Merkezi Log Yönetimi ve Zaman Damgalama</span>
                     <span style="font-size: 10px; color: var(--accent); display: block; font-style: italic; margin-top: 2px;" data-i18n="app_tagline">“Her kayıt, zamanıyla kanıt.”</span>
                 </div>
@@ -135,10 +135,6 @@
                                     <svg class="sub-nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/></svg>
                                     <span data-i18n="nav_ep_policies">İlkeler (Policies)</span>
                                 </a>
-                                <a class="nav-subitem" data-endpoint-target="endpoint-sec-pam">
-                                    <svg class="sub-nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>
-                                    <span data-i18n="nav_ep_pam">🔑 Şifre Kasası (PAM)</span>
-                                </a>
                                 <a class="nav-subitem" data-endpoint-target="endpoint-sec-tokens">
                                     <svg class="sub-nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
                                     <span data-i18n="nav_ep_tokens">Kurulum &amp; Belirteçler</span>
@@ -146,6 +142,33 @@
                                 <a class="nav-subitem" data-endpoint-target="endpoint-sec-guide">
                                     <svg class="sub-nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
                                     <span data-i18n="nav_ep_guide">Kurulum Kılavuzu</span>
+                                </a>
+                            </div>
+                        </div>
+
+                        <!-- Remote Access & Light PAM Dedicated Group (Separate from Endpoint Security) -->
+                        <div class="nav-group" id="nav-group-remote-pam">
+                            <a href="#remote-pam" class="nav-item" data-tab="remote-pam" id="nav-tab-remote-pam">
+                                <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>
+                                <span data-i18n="nav_remote_pam">Uzak Erişim &amp; PAM</span>
+                                <svg class="menu-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
+                            </a>
+                            <div class="nav-submenu" id="nav-submenu-remote-pam">
+                                <a class="nav-subitem active" data-pam-target="pam-sec-targets">
+                                    <svg class="sub-nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+                                    <span data-i18n="nav_pam_targets">Hedefler &amp; Hızlı Bağlan</span>
+                                </a>
+                                <a class="nav-subitem" data-pam-target="pam-sec-vault">
+                                    <svg class="sub-nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                                    <span data-i18n="nav_pam_vault">Şifre Kasası (Vault)</span>
+                                </a>
+                                <a class="nav-subitem" data-pam-target="pam-sec-sessions">
+                                    <svg class="sub-nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                                    <span data-i18n="nav_pam_sessions">Aktif &amp; Geçmiş Oturumlar</span>
+                                </a>
+                                <a class="nav-subitem" data-pam-target="pam-sec-settings">
+                                    <svg class="sub-nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                                    <span data-i18n="nav_pam_settings">Uzak Bağlantı Ayarları</span>
                                 </a>
                             </div>
                         </div>
@@ -930,9 +953,6 @@
                     </button>
                     <button class="btn btn-outline endpoint-nav-btn" data-target="endpoint-sec-policies">
                         <span data-i18n="nav_ep_policies">İlkeler (Policies)</span>
-                    </button>
-                    <button class="btn btn-outline endpoint-nav-btn" data-target="endpoint-sec-pam">
-                        <span data-i18n="nav_ep_pam">🔑 Şifre Kasası (PAM)</span>
                     </button>
                     <button class="btn btn-outline endpoint-nav-btn" data-target="endpoint-sec-tokens">
                         <span data-i18n="nav_ep_tokens">Kurulum &amp; Belirteçler</span>
@@ -2154,75 +2174,6 @@
                     </div>
                 </div>
 
-                <!-- 6.5. LIGHT PAM CREDENTIAL VAULT VIEW -->
-                <div class="endpoint-section" id="endpoint-sec-pam" style="display: none;">
-                    <div class="section-actions" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; flex-wrap: wrap; gap: 12px;">
-                        <div>
-                            <h4 style="font-size: 15px; font-weight: 600;" data-i18n="pam_vault_title">🔑 Şifre Kasası &amp; Light PAM (RDP / SSH Kimlik Bilgileri)</h4>
-                            <p style="font-size: 12px; color: var(--text-muted); margin-top: 2px;" data-i18n="pam_vault_desc">Uç nokta RDP ve SSH bağlantı parolalarını AES-256-GCM ile şifreli saklayın; tarayıcıya ifşa etmeden tek tıkla oturum açın</p>
-                        </div>
-                        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                            <button class="btn btn-outline" onclick="loadPAMVault()"><i class="fas fa-sync-alt"></i> <span data-i18n="btn_refresh">Yenile</span></button>
-                            <button class="btn btn-primary" onclick="openPAMCredentialModal()" style="font-weight: 600;" data-i18n="pam_btn_add">+ Yeni Kimlik Bilgisi Ekle</button>
-                        </div>
-                    </div>
-
-                    <!-- PAM Summary KPI Cards -->
-                    <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; margin-bottom: 18px;">
-                        <div class="stat-card" style="padding: 14px;">
-                            <div class="stat-header" data-i18n="pam_kpi_total">Kayıtlı Kimlik</div>
-                            <div class="stat-value" id="pam-stat-total" style="color: var(--accent);">0</div>
-                            <div class="stat-sub">AES-256-GCM</div>
-                        </div>
-                        <div class="stat-card" style="padding: 14px;">
-                            <div class="stat-header" data-i18n="pam_kpi_rdp">RDP Kimlikleri</div>
-                            <div class="stat-value" id="pam-stat-rdp" style="color: #38bdf8;">0</div>
-                            <div class="stat-sub">Windows / Remote Desktop</div>
-                        </div>
-                        <div class="stat-card" style="padding: 14px;">
-                            <div class="stat-header" data-i18n="pam_kpi_ssh">SSH Kimlikleri</div>
-                            <div class="stat-value" id="pam-stat-ssh" style="color: #10b981;">0</div>
-                            <div class="stat-sub">Linux / macOS / Network</div>
-                        </div>
-                        <div class="stat-card" style="padding: 14px;">
-                            <div class="stat-header" data-i18n="pam_kpi_uses">Denetlenen Kullanım</div>
-                            <div class="stat-value" id="pam-stat-uses" style="color: #c084fc;">0</div>
-                            <div class="stat-sub" data-i18n="pam_kpi_uses_sub">Toplam oturum &amp; kopyalama</div>
-                        </div>
-                    </div>
-
-                    <!-- Filter Bar -->
-                    <div class="panel" style="padding: 12px 14px; margin-bottom: 16px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
-                        <input type="text" id="ep-pam-search" class="form-control" style="flex: 1 1 240px;" placeholder="Ad, kullanıcı adı, domain, sunucu veya grup ara..." data-i18n-placeholder="pam_search_ph" onkeydown="if(event.key==='Enter') loadPAMVault();">
-                        <select id="ep-pam-proto-filter" class="form-control" style="width: 160px;" onchange="loadPAMVault()">
-                            <option value="" data-i18n="pam_opt_all_protos">Tüm Protokoller</option>
-                            <option value="rdp">🖥️ RDP</option>
-                            <option value="ssh">🔐 SSH</option>
-                            <option value="both">🔑 RDP + SSH</option>
-                        </select>
-                        <button class="btn btn-secondary" onclick="loadPAMVault()" data-i18n="btn_filter">Filtrele</button>
-                    </div>
-
-                    <div class="table-container panel" style="padding: 0;">
-                        <table class="data-table">
-                            <thead>
-                                <tr>
-                                    <th data-i18n="pam_th_name">Kimlik Adı</th>
-                                    <th data-i18n="remote_th_protocol">Protokol</th>
-                                    <th data-i18n="pam_th_account">Hesap &amp; Sır</th>
-                                    <th data-i18n="pam_th_scope">Hedef Kapsam</th>
-                                    <th data-i18n="pam_th_uses">Kullanım</th>
-                                    <th data-i18n="pam_th_last_used">Son Kullanım</th>
-                                    <th style="text-align: right;" data-i18n="th_actions">İşlem</th>
-                                </tr>
-                            </thead>
-                            <tbody id="ep-pam-tbody">
-                                <tr><td colspan="7" class="text-center" style="color: var(--text-muted); padding: 24px;">...</td></tr>
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-
                 <!-- 6. POLICIES VIEW -->
                 <div class="endpoint-section" id="endpoint-sec-policies" style="display: none;">
                     <div class="section-actions" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
@@ -3108,6 +3059,294 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
                                 <tr><td colspan="8" style="text-align: center; color: var(--text-muted);" data-i18n="reports_no_history">Henüz oluşturulmuş rapor kaydı bulunmuyor.</td></tr>
                             </tbody>
                         </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- TAB: Remote Access & Light PAM (Dedicated Menu Separate from Endpoint Security) -->
+            <section class="tab-pane" id="pane-remote-pam">
+                <!-- PAM Sub-Navigation Pills -->
+                <div class="endpoint-subnav">
+                    <button class="btn btn-outline active pam-nav-btn" data-pam-target="pam-sec-targets">
+                        <span data-i18n="nav_pam_targets">🎯 Hedefler &amp; Hızlı Bağlan</span>
+                    </button>
+                    <button class="btn btn-outline pam-nav-btn" data-pam-target="pam-sec-vault">
+                        <span data-i18n="nav_pam_vault">🔑 Şifre Kasası (Vault)</span>
+                    </button>
+                    <button class="btn btn-outline pam-nav-btn" data-pam-target="pam-sec-sessions">
+                        <span data-i18n="nav_pam_sessions">🖥️ Aktif &amp; Geçmiş Oturumlar</span>
+                    </button>
+                    <button class="btn btn-outline pam-nav-btn" data-pam-target="pam-sec-settings">
+                        <span data-i18n="nav_pam_settings">⚙️ Uzak Bağlantı Ayarları</span>
+                    </button>
+                </div>
+
+                <!-- 1. TARGETS & QUICK CONNECT -->
+                <div class="pam-section active" id="pam-sec-targets">
+                    <div class="section-actions" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; flex-wrap: wrap; gap: 12px;">
+                        <div>
+                            <h4 style="font-size: 15px; font-weight: 600;" data-i18n="pam_targets_title">🎯 Uzak Bağlantı Hedefleri &amp; Hızlı Erişim</h4>
+                            <p style="font-size: 12px; color: var(--text-muted); margin-top: 2px;" data-i18n="pam_targets_desc">Gelen port açmadan dışa dönük güvenli ajan tünelleri üzerinden tek tıkla HTML5 RDP, Yerel .rdp, SSH veya Kabuk oturumu başlatın</p>
+                        </div>
+                        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                            <input type="text" id="pam-targets-search" class="form-control" style="width: 240px;" placeholder="Sunucu adı, IP veya OS ara..." data-i18n-placeholder="pam_targets_search_ph" oninput="renderPAMTargetsTable()">
+                            <button class="btn btn-outline" onclick="loadPAMTargets()"><i class="fas fa-sync-alt"></i> <span data-i18n="btn_refresh">Yenile</span></button>
+                            <button class="btn btn-primary" onclick="switchRemotePAMSubSection('pam-sec-vault'); openPAMCredentialModal();" data-i18n="pam_btn_add">+ Yeni Kimlik Bilgisi Ekle</button>
+                        </div>
+                    </div>
+
+                    <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; margin-bottom: 18px;">
+                        <div class="stat-card" style="padding: 14px;">
+                            <div class="stat-header" data-i18n="pam_kpi_targets_total">Yönetilen Hedefler</div>
+                            <div class="stat-value" id="pam-targets-stat-total" style="color: var(--accent);">0</div>
+                            <div class="stat-sub" data-i18n="pam_kpi_targets_sub">Kayıtlı uç noktalar</div>
+                        </div>
+                        <div class="stat-card" style="padding: 14px;">
+                            <div class="stat-header" data-i18n="pam_kpi_tunnels_online">Hazır Tünel (Online)</div>
+                            <div class="stat-value" id="pam-targets-stat-tunnels" style="color: #10b981;">0</div>
+                            <div class="stat-sub" data-i18n="pam_kpi_tunnels_sub">Anlık ters proxy hazır</div>
+                        </div>
+                        <div class="stat-card" style="padding: 14px;">
+                            <div class="stat-header" data-i18n="pam_kpi_active_sessions">Aktif Oturumlar</div>
+                            <div class="stat-value" id="pam-targets-stat-sessions" style="color: #38bdf8;">0</div>
+                            <div class="stat-sub" data-i18n="pam_kpi_sessions_sub">Canlı RDP / SSH / Kabuk</div>
+                        </div>
+                        <div class="stat-card" style="padding: 14px;">
+                            <div class="stat-header" data-i18n="pam_kpi_gateway_status">HTML5 Gateway (guacd)</div>
+                            <div class="stat-value" id="pam-targets-stat-guacd" style="font-size: 1.1rem; color: #34d399;">...</div>
+                            <div class="stat-sub" id="pam-targets-stat-guacd-addr">guacd:4822</div>
+                        </div>
+                    </div>
+
+                    <div class="table-container panel" style="padding: 0;">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th data-i18n="ep_th_hostname">Uç Nokta / Hostname</th>
+                                    <th data-i18n="ep_th_os">İşletim Sistemi</th>
+                                    <th data-i18n="pam_th_tunnel">Tünel Durumu</th>
+                                    <th data-i18n="pam_th_bound_creds">Kayıtlı Kimlik</th>
+                                    <th style="text-align: right;" data-i18n="pam_th_quick_connect">Hızlı Bağlan</th>
+                                </tr>
+                            </thead>
+                            <tbody id="pam-targets-tbody">
+                                <tr><td colspan="5" class="text-center" style="color: var(--text-muted); padding: 24px;">...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- 2. ENCRYPTED CREDENTIAL VAULT -->
+                <div class="pam-section" id="pam-sec-vault" style="display: none;">
+                    <div class="section-actions" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; flex-wrap: wrap; gap: 12px;">
+                        <div>
+                            <h4 style="font-size: 15px; font-weight: 600;" data-i18n="pam_vault_title">🔑 Şifre Kasası &amp; Light PAM (RDP / SSH Kimlik Bilgileri)</h4>
+                            <p style="font-size: 12px; color: var(--text-muted); margin-top: 2px;" data-i18n="pam_vault_desc">Uç nokta RDP ve SSH bağlantı parolalarını AES-256-GCM ile şifreli saklayın; tarayıcıya ifşa etmeden tek tıkla oturum açın</p>
+                        </div>
+                        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                            <button class="btn btn-outline" onclick="loadPAMVault()"><i class="fas fa-sync-alt"></i> <span data-i18n="btn_refresh">Yenile</span></button>
+                            <button class="btn btn-primary" onclick="openPAMCredentialModal()" style="font-weight: 600;" data-i18n="pam_btn_add">+ Yeni Kimlik Bilgisi Ekle</button>
+                        </div>
+                    </div>
+
+                    <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; margin-bottom: 18px;">
+                        <div class="stat-card" style="padding: 14px;">
+                            <div class="stat-header" data-i18n="pam_kpi_total">Kayıtlı Kimlik</div>
+                            <div class="stat-value" id="pam-stat-total" style="color: var(--accent);">0</div>
+                            <div class="stat-sub">AES-256-GCM</div>
+                        </div>
+                        <div class="stat-card" style="padding: 14px;">
+                            <div class="stat-header" data-i18n="pam_kpi_rdp">RDP Kimlikleri</div>
+                            <div class="stat-value" id="pam-stat-rdp" style="color: #38bdf8;">0</div>
+                            <div class="stat-sub">Windows / Remote Desktop</div>
+                        </div>
+                        <div class="stat-card" style="padding: 14px;">
+                            <div class="stat-header" data-i18n="pam_kpi_ssh">SSH Kimlikleri</div>
+                            <div class="stat-value" id="pam-stat-ssh" style="color: #10b981;">0</div>
+                            <div class="stat-sub">Linux / macOS / Network</div>
+                        </div>
+                        <div class="stat-card" style="padding: 14px;">
+                            <div class="stat-header" data-i18n="pam_kpi_uses">Denetlenen Kullanım</div>
+                            <div class="stat-value" id="pam-stat-uses" style="color: #c084fc;">0</div>
+                            <div class="stat-sub" data-i18n="pam_kpi_uses_sub">Toplam oturum &amp; kopyalama</div>
+                        </div>
+                    </div>
+
+                    <div class="panel" style="padding: 12px 14px; margin-bottom: 16px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
+                        <input type="text" id="ep-pam-search" class="form-control" style="flex: 1 1 240px;" placeholder="Ad, kullanıcı adı, domain, sunucu veya grup ara..." data-i18n-placeholder="pam_search_ph" onkeydown="if(event.key==='Enter') loadPAMVault();">
+                        <select id="ep-pam-proto-filter" class="form-control" style="width: 160px;" onchange="loadPAMVault()">
+                            <option value="" data-i18n="pam_opt_all_protos">Tüm Protokoller</option>
+                            <option value="rdp">🖥️ RDP</option>
+                            <option value="ssh">🔐 SSH</option>
+                            <option value="both">🔑 RDP + SSH</option>
+                        </select>
+                        <button class="btn btn-secondary" onclick="loadPAMVault()" data-i18n="btn_filter">Filtrele</button>
+                    </div>
+
+                    <div class="table-container panel" style="padding: 0;">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th data-i18n="pam_th_name">Kimlik Adı</th>
+                                    <th data-i18n="remote_th_protocol">Protokol</th>
+                                    <th data-i18n="pam_th_account">Hesap &amp; Sır</th>
+                                    <th data-i18n="pam_th_scope">Hedef Kapsam</th>
+                                    <th data-i18n="pam_th_uses">Kullanım</th>
+                                    <th data-i18n="pam_th_last_used">Son Kullanım</th>
+                                    <th style="text-align: right;" data-i18n="th_actions">İşlem</th>
+                                </tr>
+                            </thead>
+                            <tbody id="ep-pam-tbody">
+                                <tr><td colspan="7" class="text-center" style="color: var(--text-muted); padding: 24px;">...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- 3. ACTIVE & PAST REMOTE SESSIONS -->
+                <div class="pam-section" id="pam-sec-sessions" style="display: none;">
+                    <div class="section-actions" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; flex-wrap: wrap; gap: 12px;">
+                        <div>
+                            <h4 style="font-size: 15px; font-weight: 600;" data-i18n="pam_sessions_title">🖥️ Aktif &amp; Geçmiş Uzak Erişim Oturumları</h4>
+                            <p style="font-size: 12px; color: var(--text-muted); margin-top: 2px;" data-i18n="pam_sessions_desc">Tüm RDP, SSH ve Uzak Kabuk oturumlarını canlı izleyin, trafik hacmini denetleyin ve yetkisiz oturumları tek tıkla sonlandırın</p>
+                        </div>
+                        <button class="btn btn-outline" onclick="loadPAMSessions()"><i class="fas fa-sync-alt"></i> <span data-i18n="btn_refresh">Yenile</span></button>
+                    </div>
+
+                    <div class="table-container panel" style="padding: 0;">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th data-i18n="ep_th_hostname">Hedef Sunucu</th>
+                                    <th data-i18n="remote_th_protocol">Protokol</th>
+                                    <th data-i18n="pam_th_operator">Operatör &amp; Kaynak IP</th>
+                                    <th data-i18n="th_status">Durum</th>
+                                    <th data-i18n="pam_th_traffic">Trafik (TX / RX)</th>
+                                    <th data-i18n="pam_th_started">Başlangıç</th>
+                                    <th style="text-align: right;" data-i18n="th_actions">İşlem</th>
+                                </tr>
+                            </thead>
+                            <tbody id="pam-sessions-tbody">
+                                <tr><td colspan="7" class="text-center" style="color: var(--text-muted); padding: 24px;">...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- 4. REMOTE CONNECTION & PAM GOVERNANCE SETTINGS -->
+                <div class="pam-section" id="pam-sec-settings" style="display: none;">
+                    <div class="section-actions" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; flex-wrap: wrap; gap: 12px;">
+                        <div>
+                            <h4 style="font-size: 15px; font-weight: 600;" data-i18n="pam_settings_title">⚙️ Uzak Bağlantı &amp; Light PAM Güvenlik Ayarları</h4>
+                            <p style="font-size: 12px; color: var(--text-muted); margin-top: 2px;" data-i18n="pam_settings_desc">HTML5 RDP/SSH varsayılan çözünürlüğü, oturum zaman aşımı, pano paylaşımı, sıfır ifşa (zero-exposure) ve break-glass gerekçe kurallarını yönetin</p>
+                        </div>
+                        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                            <button class="btn btn-outline" onclick="loadPAMSettings()"><i class="fas fa-sync-alt"></i> <span data-i18n="btn_refresh">Yenile</span></button>
+                            <button class="btn btn-primary" id="btn-save-pam-settings" onclick="savePAMSettings()" style="font-weight: 700;" data-i18n="pam_btn_save_settings">💾 Ayarları Kaydet</button>
+                        </div>
+                    </div>
+
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 18px; margin-bottom: 18px;">
+                        <!-- Card 1: Connection & Display Defaults -->
+                        <div class="panel" style="padding: 18px;">
+                            <h5 style="margin: 0 0 14px 0; font-size: 14px; color: #38bdf8;" data-i18n="pam_cfg_conn_title">🖥️ Bağlantı &amp; Ekran Varsayılanları</h5>
+                            <div style="display: flex; flex-direction: column; gap: 12px;">
+                                <div>
+                                    <label style="font-size: 12px; font-weight: 600; display: block; margin-bottom: 4px;" data-i18n="pam_cfg_default_res">Varsayılan HTML5 RDP Çözünürlüğü</label>
+                                    <select id="pam-cfg-default-res" class="form-control">
+                                        <option value="auto" data-i18n="rdp_res_auto">Otomatik Sığdır (Pencere / Tam Ekran)</option>
+                                        <option value="1280x720">1280 × 720 (HD)</option>
+                                        <option value="1280x800">1280 × 800</option>
+                                        <option value="1440x900">1440 × 900</option>
+                                        <option value="1600x900">1600 × 900</option>
+                                        <option value="1920x1080">1920 × 1080 (Full HD)</option>
+                                        <option value="2560x1440">2560 × 1440 (2K QHD)</option>
+                                        <option value="3840x2160">3840 × 2160 (4K UHD)</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label style="font-size: 12px; font-weight: 600; display: block; margin-bottom: 4px;" data-i18n="pam_cfg_default_sec">Varsayılan RDP Güvenlik Modu</label>
+                                    <select id="pam-cfg-default-sec" class="form-control">
+                                        <option value="any">Auto (Any)</option>
+                                        <option value="nla">NLA (Network Level Authentication)</option>
+                                        <option value="tls">TLS</option>
+                                        <option value="rdp">Standard RDP</option>
+                                    </select>
+                                </div>
+                                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+                                    <div>
+                                        <label style="font-size: 12px; font-weight: 600; display: block; margin-bottom: 4px;" data-i18n="pam_cfg_idle_min">Boşta Zaman Aşımı (dk)</label>
+                                        <input type="number" id="pam-cfg-idle-min" class="form-control" min="5" max="480" value="30">
+                                    </div>
+                                    <div>
+                                        <label style="font-size: 12px; font-weight: 600; display: block; margin-bottom: 4px;" data-i18n="pam_cfg_max_sessions">Maks. Eşzamanlı Oturum</label>
+                                        <input type="number" id="pam-cfg-max-sessions" class="form-control" min="1" max="200" value="20">
+                                    </div>
+                                </div>
+                                <div>
+                                    <label style="font-size: 12px; font-weight: 600; display: block; margin-bottom: 4px;" data-i18n="pam_cfg_allowed_ports">İzin Verilen Uzak Hedef Portları</label>
+                                    <input type="text" id="pam-cfg-allowed-ports" class="form-control" value="22,3389,5900,5985,5986" style="font-family: var(--font-mono); font-size: 12px;">
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Card 2: Light PAM Security Governance -->
+                        <div class="panel" style="padding: 18px;">
+                            <h5 style="margin: 0 0 14px 0; font-size: 14px; color: #34d399;" data-i18n="pam_cfg_sec_title">🛡️ Light PAM Güvenlik &amp; Denetim Politikaları</h5>
+                            <div style="display: flex; flex-direction: column; gap: 14px;">
+                                <label style="display: flex; align-items: flex-start; gap: 10px; cursor: pointer;">
+                                    <input type="checkbox" id="pam-cfg-enable-clipboard" checked style="margin-top: 3px;">
+                                    <div>
+                                        <div style="font-size: 12.5px; font-weight: 600;" data-i18n="pam_cfg_clipboard">HTML5 RDP Pano Paylaşımı (Kopyala / Yapıştır)</div>
+                                        <div style="font-size: 11px; color: var(--text-muted);" data-i18n="pam_cfg_clipboard_desc">Devre dışı bırakıldığında yüksek güvenlikli sunucularda tarayıcı-sunucu arası veri kopyalama engellenir.</div>
+                                    </div>
+                                </label>
+                                <label style="display: flex; align-items: flex-start; gap: 10px; cursor: pointer;">
+                                    <input type="checkbox" id="pam-cfg-allow-reveal" checked style="margin-top: 3px;">
+                                    <div>
+                                        <div style="font-size: 12.5px; font-weight: 600;" data-i18n="pam_cfg_allow_reveal">Arayüzde Parola Gösterimine İzin Ver (Reveal &amp; Copy)</div>
+                                        <div style="font-size: 11px; color: var(--text-muted);" data-i18n="pam_cfg_allow_reveal_desc">Kapatıldığında katı Sıfır İfşa (Zero-Exposure) modu etkinleşir: operatörler parolaları hiç göremez, yalnızca HTML5 sunucu tarafı enjeksiyonla bağlanabilir.</div>
+                                    </div>
+                                </label>
+                                <label style="display: flex; align-items: flex-start; gap: 10px; cursor: pointer;">
+                                    <input type="checkbox" id="pam-cfg-require-reason" style="margin-top: 3px;">
+                                    <div>
+                                        <div style="font-size: 12.5px; font-weight: 600;" data-i18n="pam_cfg_require_reason">Erişim Gerekçesi / Talep No Zorunluluğu (Break-Glass)</div>
+                                        <div style="font-size: 11px; color: var(--text-muted);" data-i18n="pam_cfg_require_reason_desc">Her RDP/SSH oturumu ve parola görüntüleme işleminde denetim izine işlenecek bir gerekçe veya ticket numarası ister.</div>
+                                    </div>
+                                </label>
+                                <label style="display: flex; align-items: flex-start; gap: 10px; cursor: pointer;">
+                                    <input type="checkbox" id="pam-cfg-ip-lock" checked style="margin-top: 3px;">
+                                    <div>
+                                        <div style="font-size: 12.5px; font-weight: 600;" data-i18n="pam_cfg_ip_lock">Yerel Proxy Kaynak IP Kilidi (Native .rdp / SSH)</div>
+                                        <div style="font-size: 11px; color: var(--text-muted);" data-i18n="pam_cfg_ip_lock_desc">Geçici yerel TCP proxy portlarını yalnızca oturumu başlatan operatörün IP adresine kilitler.</div>
+                                    </div>
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Card 3: Gateway & Vault Health Diagnostics -->
+                    <div class="panel" style="padding: 16px 18px;">
+                        <h5 style="margin: 0 0 12px 0; font-size: 14px; color: #c084fc;" data-i18n="pam_diag_title">📡 Uzak Erişim Altyapısı &amp; Kasa Tanılama</h5>
+                        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; font-size: 12px;">
+                            <div style="padding: 10px 12px; border-radius: 8px; background: rgba(15,23,42,0.55); border: 1px solid var(--border-color);">
+                                <div style="color: var(--text-muted); font-size: 11px;" data-i18n="pam_diag_guacd">Apache Guacamole Daemon (guacd)</div>
+                                <div id="pam-diag-guacd-val" style="font-weight: 700; margin-top: 4px;">...</div>
+                            </div>
+                            <div style="padding: 10px 12px; border-radius: 8px; background: rgba(15,23,42,0.55); border: 1px solid var(--border-color);">
+                                <div style="color: var(--text-muted); font-size: 11px;" data-i18n="pam_diag_proxy_range">Yerel TCP Proxy Port Havuzu</div>
+                                <div id="pam-diag-proxy-val" style="font-weight: 700; font-family: var(--font-mono); margin-top: 4px;">20000 – 20050</div>
+                            </div>
+                            <div style="padding: 10px 12px; border-radius: 8px; background: rgba(15,23,42,0.55); border: 1px solid var(--border-color);">
+                                <div style="color: var(--text-muted); font-size: 11px;" data-i18n="pam_diag_vault_cipher">Kasa Şifreleme &amp; Anahtar Kaynağı</div>
+                                <div id="pam-diag-vault-val" style="font-weight: 700; font-family: var(--font-mono); margin-top: 4px;">AES-256-GCM</div>
+                            </div>
+                            <div style="padding: 10px 12px; border-radius: 8px; background: rgba(15,23,42,0.55); border: 1px solid var(--border-color);">
+                                <div style="color: var(--text-muted); font-size: 11px;" data-i18n="pam_diag_updated">Son Politika Güncellemesi</div>
+                                <div id="pam-diag-updated-val" style="font-weight: 600; margin-top: 4px; color: var(--text-muted);">-</div>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </section>
@@ -4617,7 +4856,7 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
                 <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); margin-bottom: 20px;">
                     <div class="stat-card">
                         <div class="stat-header" data-i18n="upd_stat_installed_ver">Installed Version</div>
-                        <div class="stat-value" id="upd-current-version" style="font-size: 1.5rem;">v1.14.10</div>
+                        <div class="stat-value" id="upd-current-version" style="font-size: 1.5rem;">v1.14.11</div>
                         <div class="stat-sub">Valtrivo LogSeal Platform</div>
                     </div>
                     <div class="stat-card">
@@ -8036,6 +8275,13 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
                             <input type="text" id="rdp-html5-domain" class="form-control" style="font-size: 12px;" placeholder="CORP">
                         </div>
                     </div>
+                    <div id="rdp-access-reason-wrap" style="margin-bottom: 12px;">
+                        <label style="font-size: 11px; color: var(--text-muted); display: block; margin-bottom: 4px;">
+                            <span data-i18n="pam_lbl_reason">Erişim Gerekçesi / Ticket No</span>
+                            <span id="rdp-reason-required-badge" class="badge badge-warning" style="display: none; font-size: 10px; margin-left: 6px;" data-i18n="pam_badge_required">Zorunlu</span>
+                        </label>
+                        <input type="text" id="rdp-access-reason" class="form-control" style="font-size: 12px;" placeholder="Örn: INC-1042 Bakım / Yama doğrulaması..." data-i18n-placeholder="pam_ph_reason">
+                    </div>
                     <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
                         <label id="rdp-html5-save-pam-wrap" style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer; color: #38bdf8;">
                             <input type="checkbox" id="rdp-html5-save-pam">
@@ -9371,12 +9617,12 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
         </div>
     </div>
 
-    <script src="/static/js/marked.min.js?v=1.14.10"></script>
-    <script src="/static/js/translations.js?v=1.14.10"></script>
-    <script src="/static/js/remote-terminal.js?v=1.14.10"></script>
-    <script src="/static/js/remote-rdp.js?v=1.14.10"></script>
-    <script src="/static/js/fim-dlp-policy.js?v=1.14.10"></script>
-    <script src="/static/js/pam-vault.js?v=1.14.10"></script>
-    <script src="/static/js/app.js?v=1.14.10"></script>
+    <script src="/static/js/marked.min.js?v=1.14.11"></script>
+    <script src="/static/js/translations.js?v=1.14.11"></script>
+    <script src="/static/js/remote-terminal.js?v=1.14.11"></script>
+    <script src="/static/js/remote-rdp.js?v=1.14.11"></script>
+    <script src="/static/js/fim-dlp-policy.js?v=1.14.11"></script>
+    <script src="/static/js/pam-vault.js?v=1.14.11"></script>
+    <script src="/static/js/app.js?v=1.14.11"></script>
 </body>
 </html>

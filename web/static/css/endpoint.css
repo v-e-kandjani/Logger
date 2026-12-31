@@ -13,7 +13,8 @@
     border-bottom: 1px solid var(--border-color);
 }
 
-.endpoint-nav-btn {
+.endpoint-nav-btn,
+.pam-nav-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -25,7 +26,8 @@
     line-height: 1.25;
 }
 
-.endpoint-nav-btn.active {
+.endpoint-nav-btn.active,
+.pam-nav-btn.active {
     background: var(--primary) !important;
     border-color: var(--primary) !important;
     color: white !important;
