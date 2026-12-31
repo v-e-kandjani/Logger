@@ -23,8 +23,8 @@ CREATE TABLE IF NOT EXISTS syslog.endpoint_events
     process_id UInt32 CODEC(T64, ZSTD(1)),
     user String CODEC(ZSTD(1)),
     
-    message String CODEC(ZSTD(6)),
-    raw_message String CODEC(ZSTD(6)),
+    message String CODEC(ZSTD(2)),
+    raw_message String CODEC(ZSTD(2)),
     labels Map(String, String) CODEC(ZSTD(1)),
     
     INDEX idx_message message TYPE tokenbf_v1(30720, 2, 0) GRANULARITY 4,
@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS syslog.endpoint_events
 ENGINE = MergeTree
 PARTITION BY toYYYYMM(event_timestamp)
 ORDER BY (tenant_slug, agent_id, severity, event_timestamp, internal_id)
-TTL toDateTime(event_timestamp) + INTERVAL 7 DAY RECOMPRESS CODEC(ZSTD(9)),
+TTL toDateTime(event_timestamp) + INTERVAL 7 DAY RECOMPRESS CODEC(ZSTD(3)),
     toDateTime(event_timestamp) + INTERVAL 365 DAY DELETE
 SETTINGS index_granularity = 8192, ttl_only_drop_parts = 1;
 

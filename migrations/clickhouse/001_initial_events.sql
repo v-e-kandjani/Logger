@@ -25,10 +25,10 @@ CREATE TABLE IF NOT EXISTS syslog.syslog_events
     application_name LowCardinality(String),
     process_id String CODEC(ZSTD(3)),
     message_id String CODEC(ZSTD(1)),
-    structured_data String CODEC(ZSTD(6)),
+    structured_data String CODEC(ZSTD(2)),
     
-    message String CODEC(ZSTD(6)),
-    raw_message String CODEC(ZSTD(6)),
+    message String CODEC(ZSTD(2)),
+    raw_message String CODEC(ZSTD(2)),
     
     collector_node LowCardinality(String),
     parser_status LowCardinality(String),
@@ -41,6 +41,6 @@ CREATE TABLE IF NOT EXISTS syslog.syslog_events
 ENGINE = MergeTree
 PARTITION BY toYYYYMM(event_timestamp)
 ORDER BY (device_id, severity_code, event_timestamp, internal_id)
-TTL toDateTime(event_timestamp) + INTERVAL 7 DAY RECOMPRESS CODEC(ZSTD(9)),
+TTL toDateTime(event_timestamp) + INTERVAL 7 DAY RECOMPRESS CODEC(ZSTD(3)),
     toDateTime(event_timestamp) + INTERVAL 365 DAY DELETE
 SETTINGS index_granularity = 8192, ttl_only_drop_parts = 1;

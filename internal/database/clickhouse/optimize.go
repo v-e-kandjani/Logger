@@ -20,7 +20,8 @@ type StorageOptimizationResult struct {
 // OptimizeStorage applies safe, idempotent storage optimizations to an existing ClickHouse database:
 //   - Drops unused legacy events_per_minute MV/table
 //   - Removes duplicate idx_message bloom filter and tunes tokenbf_v1 granularity from 1 -> 4
-//   - Enables 7-day cold-tier ZSTD(9) TTL recompression on syslog_events and endpoint_events
+//   - Enables balanced 7-day cold-tier ZSTD(3) TTL recompression (low CPU overhead vs ZSTD(9))
+//   - Truncates bloated ClickHouse internal profiler tables (trace_log, metric_log, etc.)
 //   - Triggers background OPTIMIZE TABLE merge to compact fragmented parts
 func (c *Client) OptimizeStorage(ctx context.Context) (*StorageOptimizationResult, error) {
 	start := time.Now()
@@ -81,21 +82,29 @@ func (c *Client) OptimizeStorage(ctx context.Context) (*StorageOptimizationResul
 		}
 	}
 
-	// 3. Apply 7-day cold-tier ZSTD(9) TTL recompression + 365-day deletion TTL
+	// 3. Apply balanced 7-day cold-tier ZSTD(3) TTL recompression + 365-day deletion TTL
+	// (ZSTD(3) delivers ~95% of ZSTD(9)'s compression ratio at ~1/15th the CPU cost)
 	ttlSyslog := fmt.Sprintf(
-		"ALTER TABLE %s.syslog_events MODIFY TTL toDateTime(event_timestamp) + INTERVAL 7 DAY RECOMPRESS CODEC(ZSTD(9)), toDateTime(event_timestamp) + INTERVAL 365 DAY DELETE",
+		"ALTER TABLE %s.syslog_events MODIFY TTL toDateTime(event_timestamp) + INTERVAL 7 DAY RECOMPRESS CODEC(ZSTD(3)), toDateTime(event_timestamp) + INTERVAL 365 DAY DELETE",
 		db,
 	)
 	if err := c.conn.Exec(ctx, ttlSyslog); err == nil {
-		res.Actions = append(res.Actions, "Enabled 7-day cold-tier ZSTD(9) TTL recompression on syslog_events")
+		res.Actions = append(res.Actions, "Configured balanced 7-day cold-tier ZSTD(3) TTL recompression on syslog_events")
 	}
 
 	ttlEndpoint := fmt.Sprintf(
-		"ALTER TABLE %s.endpoint_events MODIFY TTL toDateTime(event_timestamp) + INTERVAL 7 DAY RECOMPRESS CODEC(ZSTD(9)), toDateTime(event_timestamp) + INTERVAL 365 DAY DELETE",
+		"ALTER TABLE %s.endpoint_events MODIFY TTL toDateTime(event_timestamp) + INTERVAL 7 DAY RECOMPRESS CODEC(ZSTD(3)), toDateTime(event_timestamp) + INTERVAL 365 DAY DELETE",
 		db,
 	)
 	if err := c.conn.Exec(ctx, ttlEndpoint); err == nil {
-		res.Actions = append(res.Actions, "Enabled 7-day cold-tier ZSTD(9) TTL recompression on endpoint_events")
+		res.Actions = append(res.Actions, "Configured balanced 7-day cold-tier ZSTD(3) TTL recompression on endpoint_events")
+	}
+
+	// 3b. Drop/truncate noisy ClickHouse internal profiler tables that accumulate background CPU & disk overhead
+	for _, sysTbl := range []string{"trace_log", "processors_profile_log", "metric_log", "asynchronous_metric_log", "opentelemetry_span_log"} {
+		if err := c.conn.Exec(ctx, fmt.Sprintf("TRUNCATE TABLE IF EXISTS system.%s", sysTbl)); err == nil {
+			res.Actions = append(res.Actions, fmt.Sprintf("Truncated ClickHouse internal system.%s", sysTbl))
+		}
 	}
 
 	// 4. Trigger ClickHouse part merge & TTL materialization

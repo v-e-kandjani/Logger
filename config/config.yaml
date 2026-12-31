@@ -24,8 +24,8 @@ clickhouse:
   database: "syslog"
   username: "default"
   password: ""
-  batch_size: 1000
-  flush_timeout: 500ms
+  batch_size: 10000
+  flush_timeout: 2s
   max_retries: 5
 
 postgres:

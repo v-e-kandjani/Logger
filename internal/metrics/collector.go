@@ -59,6 +59,15 @@ type MetricPoint struct {
 // CurrentMetrics holds current live stats
 type CurrentMetrics struct {
 	CPUPercent       float64               `json:"cpu_percent"`
+	CPUUserPercent   float64               `json:"cpu_user_percent"`
+	CPUSystemPercent float64               `json:"cpu_system_percent"`
+	CPUIOWaitPercent float64               `json:"cpu_iowait_percent"`
+	CPUStealPercent  float64               `json:"cpu_steal_percent"`
+	AppCPUPercent    float64               `json:"app_cpu_percent"`
+	AppCPUCores      float64               `json:"app_cpu_cores"`
+	LoadAvg1         float64               `json:"load_avg_1"`
+	LoadAvg5         float64               `json:"load_avg_5"`
+	LoadAvg15        float64               `json:"load_avg_15"`
 	RAMUsedMB        float64               `json:"ram_used_mb"`
 	RAMTotalMB       float64               `json:"ram_total_mb"`
 	RAMPercent       float64               `json:"ram_percent"`
@@ -100,8 +109,10 @@ type Collector struct {
 
 	// Previous sample state for delta calculations
 	lastSampleTime time.Time
-	prevCPUTotal   uint64
-	prevCPUIdle    uint64
+	prevCPUSample  cpuTickSample
+	hasPrevCPU     bool
+	prevProcTicks  uint64
+	hasPrevProc    bool
 	prevPacketsRx  uint64
 	prevNetRxBytes uint64
 	prevNetTxBytes uint64
@@ -109,6 +120,35 @@ type Collector struct {
 	prevCoreTotals map[string]uint64
 	prevCoreIdles  map[string]uint64
 	prevIfaceStats map[string]ifaceSample
+}
+
+type cpuTickSample struct {
+	user    uint64
+	nice    uint64
+	system  uint64
+	idle    uint64
+	iowait  uint64
+	irq     uint64
+	softirq uint64
+	steal   uint64
+}
+
+func (s cpuTickSample) total() uint64 {
+	return s.user + s.nice + s.system + s.idle + s.iowait + s.irq + s.softirq + s.steal
+}
+
+func (s cpuTickSample) idleTotal() uint64 {
+	return s.idle + s.iowait
+}
+
+type cpuBreakdown struct {
+	totalPct  float64
+	userPct   float64
+	systemPct float64
+	iowaitPct float64
+	stealPct  float64
+	appPct    float64
+	appCores  float64
 }
 
 // NewCollector initializes collector with pipeline binding
@@ -163,8 +203,10 @@ func (c *Collector) sample() {
 	currentMaxProcs := runtime.GOMAXPROCS(0)
 	reservedCore := onlineCores > 1 && currentMaxProcs < onlineCores
 
-	// 1. CPU Utilization (Total & Per-Core)
-	cpuPct, cpuCoresList := c.readCPUMetrics(reservedCore, currentMaxProcs)
+	// 1. CPU Utilization (Total, Breakdown, App Process & Per-Core)
+	cpuStats, cpuCoresList := c.readCPUMetrics(reservedCore, currentMaxProcs, onlineCores)
+	cpuPct := cpuStats.totalPct
+	load1, load5, load15 := readLoadAvg()
 
 	// 2. RAM Memory Utilization
 	ramUsedMB, ramTotalMB, ramPct := c.readMemory()
@@ -202,6 +244,15 @@ func (c *Collector) sample() {
 
 	current := CurrentMetrics{
 		CPUPercent:       point.CPUPercent,
+		CPUUserPercent:   math.Round(cpuStats.userPct*10) / 10,
+		CPUSystemPercent: math.Round(cpuStats.systemPct*10) / 10,
+		CPUIOWaitPercent: math.Round(cpuStats.iowaitPct*10) / 10,
+		CPUStealPercent:  math.Round(cpuStats.stealPct*10) / 10,
+		AppCPUPercent:    math.Round(cpuStats.appPct*10) / 10,
+		AppCPUCores:      math.Round(cpuStats.appCores*100) / 100,
+		LoadAvg1:         math.Round(load1*100) / 100,
+		LoadAvg5:         math.Round(load5*100) / 100,
+		LoadAvg15:        math.Round(load15*100) / 100,
 		RAMUsedMB:        point.RAMUsedMB,
 		RAMTotalMB:       point.RAMTotalMB,
 		RAMPercent:       point.RAMPercent,
@@ -229,7 +280,7 @@ func (c *Collector) sample() {
 }
 
 // readCPUMetrics reads /proc/stat on Linux or generates fallback stats per core
-func (c *Collector) readCPUMetrics(reservedCore bool, gomaxprocs int) (float64, []CPUCoreMetrics) {
+func (c *Collector) readCPUMetrics(reservedCore bool, gomaxprocs int, onlineCores int) (cpuBreakdown, []CPUCoreMetrics) {
 	statBytes, err := os.ReadFile("/proc/stat")
 	if err != nil {
 		// Non-Linux fallback
@@ -262,11 +313,16 @@ func (c *Collector) readCPUMetrics(reservedCore bool, gomaxprocs int) (float64, 
 				IsReserved: isRes,
 			}
 		}
-		return totalPct, coresList
+		return cpuBreakdown{totalPct: totalPct, userPct: totalPct}, coresList
 	}
 
+	return c.parseProcStat(statBytes, reservedCore, onlineCores)
+}
+
+func (c *Collector) parseProcStat(statBytes []byte, reservedCore bool, onlineCores int) (cpuBreakdown, []CPUCoreMetrics) {
 	scanner := bufio.NewScanner(bytes.NewReader(statBytes))
-	var totalCPU float64
+	var stats cpuBreakdown
+	var deltaHostTotal uint64
 	coresMap := make(map[int]float64)
 	coreIndices := make([]int, 0)
 
@@ -278,16 +334,28 @@ func (c *Collector) readCPUMetrics(reservedCore bool, gomaxprocs int) (float64, 
 		}
 
 		if fields[0] == "cpu" {
-			total, idle := parseCPULine(fields)
-			if c.prevCPUTotal > 0 && total > c.prevCPUTotal {
-				deltaTotal := total - c.prevCPUTotal
-				deltaIdle := idle - c.prevCPUIdle
-				if deltaTotal > deltaIdle {
-					totalCPU = float64(deltaTotal-deltaIdle) / float64(deltaTotal) * 100.0
+			cur := parseCPUTickSample(fields)
+			if c.hasPrevCPU && cur.total() > c.prevCPUSample.total() {
+				dt := cur.total() - c.prevCPUSample.total()
+				deltaHostTotal = dt
+				dIdle := safeSub(cur.idleTotal(), c.prevCPUSample.idleTotal())
+				dUser := safeSub(cur.user+cur.nice, c.prevCPUSample.user+c.prevCPUSample.nice)
+				dSys := safeSub(cur.system+cur.irq+cur.softirq, c.prevCPUSample.system+c.prevCPUSample.irq+c.prevCPUSample.softirq)
+				dIOWait := safeSub(cur.iowait, c.prevCPUSample.iowait)
+				dSteal := safeSub(cur.steal, c.prevCPUSample.steal)
+
+				if dt > 0 {
+					if dt > dIdle {
+						stats.totalPct = clampPct(float64(dt-dIdle) / float64(dt) * 100.0)
+					}
+					stats.userPct = clampPct(float64(dUser) / float64(dt) * 100.0)
+					stats.systemPct = clampPct(float64(dSys) / float64(dt) * 100.0)
+					stats.iowaitPct = clampPct(float64(dIOWait) / float64(dt) * 100.0)
+					stats.stealPct = clampPct(float64(dSteal) / float64(dt) * 100.0)
 				}
 			}
-			c.prevCPUTotal = total
-			c.prevCPUIdle = idle
+			c.prevCPUSample = cur
+			c.hasPrevCPU = true
 			continue
 		}
 
@@ -298,7 +366,8 @@ func (c *Collector) readCPUMetrics(reservedCore bool, gomaxprocs int) (float64, 
 				continue
 			}
 
-			total, idle := parseCPULine(fields)
+			sample := parseCPUTickSample(fields)
+			total, idle := sample.total(), sample.idleTotal()
 			coreKey := fields[0]
 			if c.prevCoreTotals == nil {
 				c.prevCoreTotals = make(map[string]uint64)
@@ -311,9 +380,9 @@ func (c *Collector) readCPUMetrics(reservedCore bool, gomaxprocs int) (float64, 
 			var corePct float64
 			if prevTotal > 0 && total > prevTotal {
 				deltaTotal := total - prevTotal
-				deltaIdle := idle - prevIdle
+				deltaIdle := safeSub(idle, prevIdle)
 				if deltaTotal > deltaIdle {
-					corePct = float64(deltaTotal-deltaIdle) / float64(deltaTotal) * 100.0
+					corePct = clampPct(float64(deltaTotal-deltaIdle) / float64(deltaTotal) * 100.0)
 				}
 			}
 			c.prevCoreTotals[coreKey] = total
@@ -322,6 +391,19 @@ func (c *Collector) readCPUMetrics(reservedCore bool, gomaxprocs int) (float64, 
 			coresMap[coreID] = math.Round(corePct*10) / 10
 			coreIndices = append(coreIndices, coreID)
 		}
+	}
+
+	// Measure LogSeal Go daemon's own CPU share against total host capacity (/proc/self/stat)
+	if procTicks, ok := readSelfProcCPUTicks(); ok {
+		if c.hasPrevProc && deltaHostTotal > 0 && procTicks >= c.prevProcTicks {
+			dProc := procTicks - c.prevProcTicks
+			stats.appPct = clampPct(float64(dProc) / float64(deltaHostTotal) * 100.0)
+			if onlineCores > 0 {
+				stats.appCores = (stats.appPct / 100.0) * float64(onlineCores)
+			}
+		}
+		c.prevProcTicks = procTicks
+		c.hasPrevProc = true
 	}
 
 	sort.Ints(coreIndices)
@@ -342,18 +424,95 @@ func (c *Collector) readCPUMetrics(reservedCore bool, gomaxprocs int) (float64, 
 		})
 	}
 
-	return totalCPU, coresList
+	return stats, coresList
 }
 
-func parseCPULine(fields []string) (total uint64, idle uint64) {
-	for i := 1; i < len(fields); i++ {
-		val, _ := strconv.ParseUint(fields[i], 10, 64)
-		total += val
-		if i == 4 || i == 5 { // idle & iowait
-			idle += val
+// parseCPUTickSample parses fields 1..8 of a /proc/stat cpu line:
+// user, nice, system, idle, iowait, irq, softirq, steal.
+// Fields 9 (guest) and 10 (guest_nice) are intentionally excluded because Linux already
+// accounts for them inside user and nice, avoiding double-counting total CPU ticks.
+func parseCPUTickSample(fields []string) cpuTickSample {
+	get := func(idx int) uint64 {
+		if idx >= len(fields) {
+			return 0
 		}
+		v, _ := strconv.ParseUint(fields[idx], 10, 64)
+		return v
 	}
-	return total, idle
+	return cpuTickSample{
+		user:    get(1),
+		nice:    get(2),
+		system:  get(3),
+		idle:    get(4),
+		iowait:  get(5),
+		irq:     get(6),
+		softirq: get(7),
+		steal:   get(8),
+	}
+}
+
+func safeSub(a, b uint64) uint64 {
+	if a >= b {
+		return a - b
+	}
+	return 0
+}
+
+func clampPct(v float64) float64 {
+	if v < 0 {
+		return 0
+	}
+	if v > 100 {
+		return 100
+	}
+	return v
+}
+
+func readSelfProcCPUTicks() (uint64, bool) {
+	data, err := os.ReadFile("/proc/self/stat")
+	if err != nil {
+		return 0, false
+	}
+	return parseSelfProcStat(string(data))
+}
+
+// parseSelfProcStat extracts utime + stime (fields 14 and 15) from /proc/self/stat.
+// It anchors on the final ')' of comm so process names containing spaces/parentheses parse cleanly.
+func parseSelfProcStat(raw string) (uint64, bool) {
+	closeIdx := strings.LastIndexByte(raw, ')')
+	if closeIdx == -1 || closeIdx+2 >= len(raw) {
+		return 0, false
+	}
+	rest := strings.Fields(raw[closeIdx+2:])
+	// After "(comm)", field index 0 is state (field 3), so utime (field 14) is index 11 and stime (field 15) is index 12.
+	if len(rest) < 13 {
+		return 0, false
+	}
+	utime, err1 := strconv.ParseUint(rest[11], 10, 64)
+	stime, err2 := strconv.ParseUint(rest[12], 10, 64)
+	if err1 != nil || err2 != nil {
+		return 0, false
+	}
+	return utime + stime, true
+}
+
+func readLoadAvg() (float64, float64, float64) {
+	data, err := os.ReadFile("/proc/loadavg")
+	if err != nil {
+		return 0, 0, 0
+	}
+	return parseLoadAvg(string(data))
+}
+
+func parseLoadAvg(raw string) (float64, float64, float64) {
+	fields := strings.Fields(raw)
+	if len(fields) < 3 {
+		return 0, 0, 0
+	}
+	l1, _ := strconv.ParseFloat(fields[0], 64)
+	l5, _ := strconv.ParseFloat(fields[1], 64)
+	l15, _ := strconv.ParseFloat(fields[2], 64)
+	return l1, l5, l15
 }
 
 // readMemory reads /proc/meminfo on Linux or runtime.MemStats on non-Linux

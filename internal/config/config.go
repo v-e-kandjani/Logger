@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -123,6 +124,17 @@ type SecurityConfig struct {
 	Argon2Iterations uint32       `yaml:"argon2_iterations"`
 }
 
+func defaultSyslogWorkers() int {
+	n := runtime.NumCPU()
+	if n < 4 {
+		return 4
+	}
+	if n > 16 {
+		return 16
+	}
+	return n
+}
+
 // DefaultConfig returns sane enterprise defaults
 func DefaultConfig() *Config {
 	return &Config{
@@ -146,7 +158,7 @@ func DefaultConfig() *Config {
 				Enabled:    false,
 				ListenAddr: "0.0.0.0:6514",
 			},
-			Workers:       32,
+			Workers:       defaultSyslogWorkers(),
 			QueueCapacity: 500000,
 		},
 		ClickHouse: ClickHouseConfig{
@@ -156,7 +168,7 @@ func DefaultConfig() *Config {
 			Username:     "default",
 			Password:     "",
 			BatchSize:    10000,
-			FlushTimeout: 500 * time.Millisecond,
+			FlushTimeout: 2 * time.Second,
 			MaxRetries:   5,
 		},
 		Postgres: PostgresConfig{
@@ -242,9 +254,24 @@ func applyEnvOverrides(cfg *Config) {
 	if v := os.Getenv("SYSLOG_TCP_LISTEN_ADDR"); v != "" {
 		cfg.Syslog.TCP.ListenAddr = v
 	}
+	if v := os.Getenv("SYSLOG_WORKERS"); v != "" {
+		if w, err := strconv.Atoi(v); err == nil && w > 0 {
+			cfg.Syslog.Workers = w
+		}
+	}
 
 	if v := os.Getenv("CLICKHOUSE_HOST"); v != "" {
 		cfg.ClickHouse.Host = v
+	}
+	if v := os.Getenv("CLICKHOUSE_BATCH_SIZE"); v != "" {
+		if bs, err := strconv.Atoi(v); err == nil && bs > 0 {
+			cfg.ClickHouse.BatchSize = bs
+		}
+	}
+	if v := os.Getenv("CLICKHOUSE_FLUSH_TIMEOUT_MS"); v != "" {
+		if ms, err := strconv.Atoi(v); err == nil && ms >= 200 {
+			cfg.ClickHouse.FlushTimeout = time.Duration(ms) * time.Millisecond
+		}
 	}
 	if v := os.Getenv("CLICKHOUSE_PORT"); v != "" {
 		if p, err := strconv.Atoi(v); err == nil {

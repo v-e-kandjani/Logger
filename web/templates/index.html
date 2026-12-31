@@ -5,12 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Valtrivo LogSeal - Merkezi Log Yönetimi ve Zaman Damgalama</title>
     <link rel="icon" type="image/svg+xml" href="/static/images/favicon.svg">
-    <link rel="stylesheet" href="/static/css/tokens.css?v=1.16.5">
-    <link rel="stylesheet" href="/static/css/theme.css?v=1.16.5">
-    <link rel="stylesheet" href="/static/css/dashboard.css?v=1.16.5">
-    <link rel="stylesheet" href="/static/css/components.css?v=1.16.5">
-    <link rel="stylesheet" href="/static/css/endpoint.css?v=1.16.5">
-    <link rel="stylesheet" href="/static/css/reports.css?v=1.16.5">
+    <link rel="stylesheet" href="/static/css/tokens.css?v=1.16.6">
+    <link rel="stylesheet" href="/static/css/theme.css?v=1.16.6">
+    <link rel="stylesheet" href="/static/css/dashboard.css?v=1.16.6">
+    <link rel="stylesheet" href="/static/css/components.css?v=1.16.6">
+    <link rel="stylesheet" href="/static/css/endpoint.css?v=1.16.6">
+    <link rel="stylesheet" href="/static/css/reports.css?v=1.16.6">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
@@ -25,7 +25,7 @@
                     <img id="sidebar-brand-logo" src="/static/images/logo.svg" width="34" height="34" alt="Valtrivo LogSeal" style="display: block;">
                 </div>
                 <div class="brand-text">
-                    <h2>Valtrivo LogSeal <span class="badge badge-secondary" id="brand-version" style="font-size: 10px; font-weight: 600; vertical-align: middle;">v1.16.5</span></h2>
+                    <h2>Valtrivo LogSeal <span class="badge badge-secondary" id="brand-version" style="font-size: 10px; font-weight: 600; vertical-align: middle;">v1.16.6</span></h2>
                     <span style="font-size: 11px; color: var(--text-muted); display: block; margin-top: 2px;" data-i18n="app_subtitle">Merkezi Log Yönetimi ve Zaman Damgalama</span>
                     <span style="font-size: 10px; color: var(--accent); display: block; font-style: italic; margin-top: 2px;" data-i18n="app_tagline">“Her kayıt, zamanıyla kanıt.”</span>
                 </div>
@@ -5043,7 +5043,7 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
                 <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); margin-bottom: 20px;">
                     <div class="stat-card">
                         <div class="stat-header" data-i18n="upd_stat_installed_ver">Installed Version</div>
-                        <div class="stat-value" id="upd-current-version" style="font-size: 1.5rem;">v1.16.5</div>
+                        <div class="stat-value" id="upd-current-version" style="font-size: 1.5rem;">v1.16.6</div>
                         <div class="stat-sub">Valtrivo LogSeal Platform</div>
                     </div>
                     <div class="stat-card">
@@ -6615,6 +6615,177 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
                     <span id="mitre-autosync-status" style="font-size: 11.5px; color: var(--text-muted);">—</span>
                 </div>
 
+                <!-- Filters & Bulk Controls -->
+                <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px;">
+                    <div id="mitre-filter-group" style="display: flex; gap: 4px; flex-wrap: wrap;">
+                        <button class="btn btn-primary mitre-filter-btn" data-filter="all" style="font-size: 11.5px; padding: 5px 10px;" data-i18n="mitre_filter_all">All</button>
+                        <button class="btn btn-outline mitre-filter-btn" data-filter="covered" style="font-size: 11.5px; padding: 5px 10px;" data-i18n="mitre_filter_covered">Covered</button>
+                        <button class="btn btn-outline mitre-filter-btn" data-filter="uncovered" style="font-size: 11.5px; padding: 5px 10px;" data-i18n="mitre_filter_uncovered">Uncovered</button>
+                        <button class="btn btn-outline mitre-filter-btn" data-filter="alerts" style="font-size: 11.5px; padding: 5px 10px;" data-i18n="mitre_filter_alerts">With Alerts</button>
+                        <button class="btn btn-outline mitre-filter-btn" data-filter="new" style="font-size: 11.5px; padding: 5px 10px;" data-i18n="mitre_filter_new">New in Release</button>
+                    </div>
+                    <div style="display: flex; gap: 4px; align-items: center;">
+                        <button class="btn btn-outline" id="btn-enable-all-mitre" style="font-size: 11px; padding: 5px 9px; color: var(--success); border-color: rgba(16,185,129,0.4);" title="Enable all MITRE ATT&CK correlation rules">
+                            <span>✓</span> Enable All
+                        </button>
+                        <button class="btn btn-outline" id="btn-disable-all-mitre" style="font-size: 11px; padding: 5px 9px; color: var(--text-muted); border-color: var(--border-color);" title="Disable all MITRE ATT&CK correlation rules">
+                            <span>⏸</span> Disable All
+                        </button>
+                    </div>
+                    <label style="display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text-muted); cursor: pointer;">
+                        <input type="checkbox" id="mitre-show-subtechniques" checked style="accent-color: var(--primary);">
+                        <span data-i18n="mitre_show_sub">Show sub-techniques</span>
+                    </label>
+                    <input type="search" id="mitre-search-input" class="form-control" placeholder="Search T-ID, name or rule…" style="flex: 1; min-width: 200px; font-size: 12px; padding: 6px 10px;">
+                </div>
+
+                <!-- Matrix Tactics Breakdown -->
+                <div id="mitre-matrix-container" style="display: flex; flex-direction: column; gap: 14px;">
+                    <div class="text-center text-muted" style="padding: 30px;">Loading MITRE ATT&CK Matrix coverage...</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 10. Per-CPU Core Utilization & Topology Modal -->
+    <div class="modal-backdrop" id="cpu-details-modal" style="display: none;">
+        <div class="modal modal-wide" style="max-width: 980px; width: 95%;">
+            <div class="modal-header" style="display: flex; justify-content: space-between; align-items: center;">
+                <div>
+                    <h3 style="margin: 0; font-size: 1.15rem;" data-i18n="cpu_modal_title">Per-CPU Core Utilization &amp; Topology</h3>
+                    <div style="font-size: 0.8rem; color: var(--text-muted);" id="cpu-modal-subtitle" data-i18n="cpu_modal_subtitle">Host Processor Core Analysis</div>
+                </div>
+                <button class="btn-close" onclick="closeCPUDetailsModal()">&times;</button>
+            </div>
+            <div class="modal-body" style="padding: 20px; max-height: 78vh; overflow-y: auto;">
+                <!-- Summary Header Stats -->
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 14px; background: rgba(0, 0, 0, 0.2); padding: 14px; border-radius: 8px; border: 1px solid var(--border-color);">
+                    <div>
+                        <div style="font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase;" data-i18n="cpu_host_load">Total Host Load</div>
+                        <div style="font-size: 1.4rem; font-weight: 700;" class="text-cyan" id="cpu-modal-total-pct">0.0%</div>
+                    </div>
+                    <div>
+                        <div style="font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase;" data-i18n="cpu_cores_label">CPU Cores</div>
+                        <div style="font-size: 1.4rem; font-weight: 700;" id="cpu-modal-core-count">0</div>
+                    </div>
+                    <div>
+                        <div style="font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase;" data-i18n="cpu_worker_threads">Go Worker Threads</div>
+                        <div style="font-size: 1.4rem; font-weight: 700; color: #3b82f6;" id="cpu-modal-maxprocs">0</div>
+                    </div>
+                    <div>
+                        <div style="font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase;" data-i18n="cpu_reservation">Core Reservation</div>
+                        <div style="font-size: 0.85rem; font-weight: 600; margin-top: 4px;" id="cpu-modal-res-status">-</div>
+                    </div>
+                </div>
+
+                <!-- CPU Time & Process Breakdown Strip -->
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 10px; margin-bottom: 18px; background: rgba(255, 255, 255, 0.02); padding: 10px 14px; border-radius: 8px; border: 1px solid var(--border-color); font-size: 0.8rem;">
+                    <div>
+                        <div style="font-size: 0.68rem; color: var(--text-muted); text-transform: uppercase;" data-i18n="cpu_lbl_user">User Space</div>
+                        <strong class="mono-code" id="cpu-modal-user-pct" style="color: #38bdf8;">0.0%</strong>
+                    </div>
+                    <div>
+                        <div style="font-size: 0.68rem; color: var(--text-muted); text-transform: uppercase;" data-i18n="cpu_lbl_system">Kernel / Sys</div>
+                        <strong class="mono-code" id="cpu-modal-sys-pct" style="color: #a78bfa;">0.0%</strong>
+                    </div>
+                    <div>
+                        <div style="font-size: 0.68rem; color: var(--text-muted); text-transform: uppercase;" data-i18n="cpu_lbl_iowait">I/O Wait</div>
+                        <strong class="mono-code" id="cpu-modal-iowait-pct" style="color: #fbbf24;">0.0%</strong>
+                    </div>
+                    <div>
+                        <div style="font-size: 0.68rem; color: var(--text-muted); text-transform: uppercase;" data-i18n="cpu_lbl_steal">VM Steal</div>
+                        <strong class="mono-code" id="cpu-modal-steal-pct" style="color: #f87171;">0.0%</strong>
+                    </div>
+                    <div>
+                        <div style="font-size: 0.68rem; color: var(--text-muted); text-transform: uppercase;" data-i18n="cpu_lbl_app">LogSeal App</div>
+                        <strong class="mono-code" id="cpu-modal-app-pct" style="color: #34d399;">0.0% (0.00c)</strong>
+                    </div>
+                    <div>
+                        <div style="font-size: 0.68rem; color: var(--text-muted); text-transform: uppercase;" data-i18n="cpu_lbl_loadavg">Load Avg (1/5/15m)</div>
+                        <strong class="mono-code" id="cpu-modal-loadavg">0.00 / 0.00 / 0.00</strong>
+                    </div>
+                </div>
+
+                <div style="font-weight: 600; font-size: 0.9rem; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center;">
+                    <span data-i18n="cpu_breakdown_title">Logical Processor Cores Breakdown</span>
+                    <span class="badge badge-secondary" style="font-weight: normal; font-size: 0.75rem;" data-i18n="cpu_live_badge">Refreshed live every 2s</span>
+                </div>
+
+                <!-- Cores Grid (4-column responsive for 16+ cores) -->
+                <div id="cpu-cores-container" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(205px, 1fr)); gap: 10px;">
+                    <!-- Dynamically populated core cards -->
+                </div>
+            </div>
+            <div class="modal-footer" style="display: flex; justify-content: space-between; align-items: center;">
+                <div style="font-size: 0.8rem; color: var(--text-muted);" data-i18n="cpu_footer_note">
+                    1 CPU Core automatically reserved for Host OS &amp; SSH Management
+                </div>
+                <button class="btn btn-secondary" onclick="closeCPUDetailsModal()" data-i18n="btn_close">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 11. Network Interfaces & Throughput Modal -->
+    <div class="modal-backdrop" id="net-details-modal" style="display: none;">
+        <div class="modal modal-wide" style="max-width: 920px; width: 95%;">
+            <div class="modal-header" style="display: flex; justify-content: space-between; align-items: center;">
+                <div>
+                    <h3 style="margin: 0; font-size: 1.15rem;" data-i18n="net_modal_title">Network Interfaces &amp; Packet Throughput</h3>
+                    <div style="font-size: 0.8rem; color: var(--text-muted);" id="net-modal-subtitle" data-i18n="net_modal_subtitle">Interface I/O Rates &amp; Packet Counters</div>
+                </div>
+                <button class="btn-close" onclick="closeNetDetailsModal()">&times;</button>
+            </div>
+            <div class="modal-body" style="padding: 20px; max-height: 78vh; overflow-y: auto;">
+                <!-- Summary Header Stats -->
+                <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 20px; background: rgba(0, 0, 0, 0.2); padding: 14px; border-radius: 8px; border: 1px solid var(--border-color);">
+                    <div>
+                        <div style="font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase;" data-i18n="net_in_bw">Inbound Bandwidth</div>
+                        <div style="font-size: 1.4rem; font-weight: 700; color: #22c55e;" id="net-modal-in-rate">↓ 0 KB/s</div>
+                    </div>
+                    <div>
+                        <div style="font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase;" data-i18n="net_out_bw">Outbound Bandwidth</div>
+                        <div style="font-size: 1.4rem; font-weight: 700; color: #eab308;" id="net-modal-out-rate">↑ 0 KB/s</div>
+                    </div>
+                    <div>
+                        <div style="font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase;">Ingested Syslog Packets</div>
+                        <div style="font-size: 1.4rem; font-weight: 700; color: #3b82f6;" id="net-modal-total-rx">0 rx</div>
+                    </div>
+                    <div>
+                        <div style="font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase;">Active Interfaces</div>
+                        <div style="font-size: 1.4rem; font-weight: 700;" id="net-modal-iface-count">0</div>
+                    </div>
+                </div>
+
+                <div style="font-weight: 600; font-size: 0.9rem; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center;">
+                    <span>Network Interface Packet Statistics</span>
+                    <span class="badge badge-secondary" style="font-weight: normal; font-size: 0.75rem;">Refreshed live every 2s</span>
+                </div>
+
+                <!-- Interfaces Container -->
+                <div id="net-interfaces-container">
+                    <!-- Dynamically populated interface cards -->
+                </div>
+            </div>
+            <div class="modal-footer" style="display: flex; justify-content: space-between; align-items: center;">
+                <div style="font-size: 0.8rem; color: var(--text-muted);">
+                    Real-time packet throughput monitoring across host network interfaces
+                </div>
+                <button class="btn btn-secondary" onclick="closeNetDetailsModal()" data-i18n="btn_close">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 12. Active Directory User Discovery & Synchronization Modal -->
+    <div class="modal-backdrop" id="ad-sync-modal" style="display: none;">
+        <div class="modal modal-wide" style="max-width: 960px; width: 95%;">
+            <div class="modal-header" style="display: flex; justify-content: space-between; align-items: center;">
+                <div>
+                    <h3 style="margin: 0; font-size: 1.15rem;" data-i18n="ad_sync_modal_title">Active Directory User Synchronization</h3>
+                    <div style="font-size: 0.8rem; color: var(--text-muted);" data-i18n="ad_sync_modal_sub">Discover &amp; onboard domain users, analysts, and groups into SIEM</div>
+                </div>
+                <button class="btn-close" onclick="closeADSyncModal()">&times;</button>
+            </div>
+            <div class="modal-body" style="padding: 20px; max-height: 75vh; overflow-y: auto;">
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; background: rgba(0,0,0,0.2); padding: 12px 16px; border-radius: 8px; border: 1px solid var(--border-color); flex-wrap: wrap; gap: 10px;">
                     <div>
                         <div style="font-size: 0.82rem; color: var(--text-muted);" data-i18n="ad_sync_dc_label">Configured DC / Search Base:</div>
@@ -9907,14 +10078,14 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
         </div>
     </div>
 
-    <script src="/static/js/marked.min.js?v=1.16.5"></script>
-    <script src="/static/js/translations.js?v=1.16.5"></script>
-    <script src="/static/js/remote-terminal.js?v=1.16.5"></script>
-    <script src="/static/js/remote-rdp.js?v=1.16.5"></script>
-    <script src="/static/js/fim-dlp-policy.js?v=1.16.5"></script>
-    <script src="/static/js/pam-vault.js?v=1.16.5"></script>
-    <script src="/static/js/app.js?v=1.16.5"></script>
-    <script src="/static/js/license.js?v=1.16.5"></script>
-    <script src="/static/js/storage-capacity.js?v=1.16.5"></script>
+    <script src="/static/js/marked.min.js?v=1.16.6"></script>
+    <script src="/static/js/translations.js?v=1.16.6"></script>
+    <script src="/static/js/remote-terminal.js?v=1.16.6"></script>
+    <script src="/static/js/remote-rdp.js?v=1.16.6"></script>
+    <script src="/static/js/fim-dlp-policy.js?v=1.16.6"></script>
+    <script src="/static/js/pam-vault.js?v=1.16.6"></script>
+    <script src="/static/js/app.js?v=1.16.6"></script>
+    <script src="/static/js/license.js?v=1.16.6"></script>
+    <script src="/static/js/storage-capacity.js?v=1.16.6"></script>
 </body>
 </html>

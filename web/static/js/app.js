@@ -692,6 +692,7 @@ function initNavigation() {
 // Telemetry Polling (Every 2 seconds)
 function startPollingTelemetry() {
     const poll = async () => {
+        if (document.hidden) return;
         try {
             const res = await fetch('/api/v1/dashboard');
             if (res.status === 401) {
@@ -746,6 +747,7 @@ function startPollingTelemetry() {
 }
 
 async function pollGovernorStatus() {
+    if (document.hidden) return;
     try {
         const res = await fetch('/api/v1/governor/status');
         if (!res.ok) return;
@@ -4475,26 +4477,7 @@ function initTelemetryCharts() {
 
     if (!canvasCPU || !canvasRAM || !canvasLogs || !canvasNet) return;
 
-    // Register direct click listeners for CPU and Network telemetry cards
-    const cardCPU = document.getElementById('telemetry-card-cpu');
-    if (cardCPU) {
-        cardCPU.style.cursor = 'pointer';
-        cardCPU.addEventListener('click', (e) => {
-            e.preventDefault();
-            openCPUDetailsModal();
-        });
-    }
-
-    const cardNet = document.getElementById('telemetry-card-net');
-    if (cardNet) {
-        cardNet.style.cursor = 'pointer';
-        cardNet.addEventListener('click', (e) => {
-            e.preventDefault();
-            openNetDetailsModal();
-        });
-    }
-
-    // Modal backdrop click-to-close handlers
+    // Modal backdrop click-to-close handlers (cards invoke window.openCPUDetailsModal / window.openNetDetailsModal via onclick)
     const cpuModal = document.getElementById('cpu-details-modal');
     if (cpuModal) {
         cpuModal.addEventListener('click', (e) => {
@@ -4529,9 +4512,10 @@ function initTelemetryCharts() {
 }
 
 async function fetchAndRenderTelemetryCharts() {
-    // Only render if dashboard tab is active
+    if (document.hidden) return;
+    // Only render if dashboard tab is active (unless CPU or Net detail modal is open)
     const dashPane = document.getElementById('pane-dashboard');
-    if (dashPane && !dashPane.classList.contains('active')) {
+    if (dashPane && !dashPane.classList.contains('active') && !window.cpuModalOpen && !window.netModalOpen) {
         return;
     }
 
@@ -4649,6 +4633,7 @@ window.closeNetDetailsModal = closeNetDetailsModal;
 
 function renderCPUDetails(cur) {
     if (!cur) return;
+    const t = (k, fallback) => (window.i18n ? window.i18n.t(k) : null) || fallback;
 
     // Top Summary
     const elTotPct = document.getElementById('cpu-modal-total-pct');
@@ -4663,17 +4648,28 @@ function renderCPUDetails(cur) {
     const elResStatus = document.getElementById('cpu-modal-res-status');
     if (elResStatus) {
         if (cur.reserved_core) {
-            elResStatus.innerHTML = `<span class="badge badge-warning" style="font-size: 0.75rem;">🛡️ 1 Core Reserved for Management</span>`;
+            elResStatus.innerHTML = `<span class="badge badge-warning" style="font-size: 0.72rem;">${t('cpu_res_active', '1 Core Reserved')}</span>`;
         } else {
-            elResStatus.innerHTML = `<span class="badge badge-secondary" style="font-size: 0.75rem;">⚡ All Cores Worker Active</span>`;
+            elResStatus.innerHTML = `<span class="badge badge-secondary" style="font-size: 0.72rem;">${t('cpu_res_all_workers', 'All Cores Active')}</span>`;
         }
     }
+
+    // Breakdown strip (User / System / I/O Wait / Steal / LogSeal App / Load Avg)
+    const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+    setTxt('cpu-modal-user-pct', `${(cur.cpu_user_percent || 0).toFixed(1)}%`);
+    setTxt('cpu-modal-sys-pct', `${(cur.cpu_system_percent || 0).toFixed(1)}%`);
+    setTxt('cpu-modal-iowait-pct', `${(cur.cpu_iowait_percent || 0).toFixed(1)}%`);
+    setTxt('cpu-modal-steal-pct', `${(cur.cpu_steal_percent || 0).toFixed(1)}%`);
+    const appPct = cur.app_cpu_percent || 0;
+    const appCores = cur.app_cpu_cores || 0;
+    setTxt('cpu-modal-app-pct', `${appPct.toFixed(1)}% (${appCores.toFixed(2)}c)`);
+    setTxt('cpu-modal-loadavg', `${(cur.load_avg_1 || 0).toFixed(2)} / ${(cur.load_avg_5 || 0).toFixed(2)} / ${(cur.load_avg_15 || 0).toFixed(2)}`);
 
     // Cores Container
     const container = document.getElementById('cpu-cores-container');
     if (!container) return;
 
-    const coresList = cur.cpu_cores_list || [];
+    const coresList = (cur.cpu_cores_list && cur.cpu_cores_list.length > 0) ? cur.cpu_cores_list.slice() : [];
     if (coresList.length === 0) {
         const totalCores = cur.cpu_cores || 1;
         for (let i = 0; i < totalCores; i++) {
@@ -4698,45 +4694,32 @@ function renderCPUDetails(cur) {
             barColor = '#eab308'; // yellow
         }
 
-        let roleBadge = `<span class="badge badge-info" style="font-size: 0.7rem;">⚡ ${core.role || 'Worker Thread'}</span>`;
-        if (core.is_reserved) {
-            roleBadge = `<span class="badge badge-warning" style="font-size: 0.7rem; background: rgba(234, 179, 8, 0.2); border: 1px solid rgba(234, 179, 8, 0.5); color: #fde047;">🛡️ ${core.role || 'Management Reserved'}</span>`;
-        }
+        const roleLabel = core.is_reserved
+            ? t('cpu_role_reserved', 'OS / Mgmt')
+            : t('cpu_role_worker', 'Worker');
+        const roleBadge = core.is_reserved
+            ? `<span class="badge badge-warning" style="font-size: 0.65rem; padding: 2px 6px; background: rgba(234, 179, 8, 0.2); border: 1px solid rgba(234, 179, 8, 0.5); color: #fde047;">${roleLabel}</span>`
+            : `<span class="badge badge-info" style="font-size: 0.65rem; padding: 2px 6px;">${roleLabel}</span>`;
 
         html += `
-            <div style="background: rgba(0, 0, 0, 0.25); border: 1px solid var(--border-color); border-radius: 8px; padding: 14px 16px;">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-                    <div style="font-weight: 600; font-size: 0.95rem; display: flex; align-items: center; gap: 8px;">
-                        <span>💻 ${core.name}</span>
+            <div style="background: rgba(0, 0, 0, 0.25); border: 1px solid var(--border-color); border-radius: 8px; padding: 11px 13px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 7px; gap: 6px;">
+                    <div style="font-weight: 600; font-size: 0.86rem; display: flex; align-items: center; gap: 6px; min-width: 0;">
+                        <span style="white-space: nowrap;">CPU ${core.id}</span>
                         ${roleBadge}
                     </div>
-                    <div style="font-family: monospace; font-size: 1.15rem; font-weight: 700; color: ${barColor};">
+                    <div style="font-family: monospace; font-size: 1.02rem; font-weight: 700; color: ${barColor};">
                         ${pct.toFixed(1)}%
                     </div>
                 </div>
-                <div style="width: 100%; height: 10px; background: rgba(255, 255, 255, 0.08); border-radius: 5px; overflow: hidden; position: relative;">
-                    <div style="width: ${pct}%; height: 100%; background: ${barColor}; transition: width 0.4s ease; border-radius: 5px;"></div>
+                <div style="width: 100%; height: 8px; background: rgba(255, 255, 255, 0.08); border-radius: 4px; overflow: hidden; position: relative;">
+                    <div style="width: ${pct}%; height: 100%; background: ${barColor}; transition: width 0.35s ease; border-radius: 4px;"></div>
                 </div>
             </div>
         `;
     });
 
     container.innerHTML = html;
-}
-
-function openNetDetailsModal() {
-    window.netModalOpen = true;
-    const modal = document.getElementById('net-details-modal');
-    if (modal) modal.style.display = 'flex';
-    if (telemetryHistoryData && telemetryHistoryData.current) {
-        renderNetDetails(telemetryHistoryData.current);
-    }
-}
-
-function closeNetDetailsModal() {
-    window.netModalOpen = false;
-    const modal = document.getElementById('net-details-modal');
-    if (modal) modal.style.display = 'none';
 }
 
 function renderNetDetails(cur) {

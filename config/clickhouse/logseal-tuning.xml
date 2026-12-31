@@ -1,0 +1,38 @@
+<clickhouse>
+    <!-- Valtrivo LogSeal ClickHouse CPU & Thread Pool Tuning -->
+    <!-- Prevents ClickHouse background merges and internal profiler logs from saturating multi-core hosts (e.g. 16+ vCPUs). -->
+
+    <!-- Cap background merge/mutation & schedule thread pools -->
+    <background_pool_size>4</background_pool_size>
+    <background_merges_mutations_concurrency_ratio>2</background_merges_mutations_concurrency_ratio>
+    <background_schedule_pool_size>16</background_schedule_pool_size>
+    <background_common_pool_size>4</background_common_pool_size>
+    <background_fetches_pool_size>4</background_fetches_pool_size>
+    <max_concurrent_queries>32</max_concurrent_queries>
+    <max_thread_pool_size>128</max_thread_pool_size>
+    <mark_cache_size>536870912</mark_cache_size>
+
+    <!-- Disable high-overhead internal profiler/metric tables that continuously burn CPU & disk -->
+    <trace_log remove="1"/>
+    <processors_profile_log remove="1"/>
+    <metric_log remove="1"/>
+    <asynchronous_metric_log remove="1"/>
+    <opentelemetry_span_log remove="1"/>
+    <text_log remove="1"/>
+    <crash_log remove="1"/>
+
+    <!-- Keep query_log & part_log lightweight with 3-day TTL and infrequent flushes -->
+    <query_log>
+        <database>system</database>
+        <table>query_log</table>
+        <flush_interval_milliseconds>15000</flush_interval_milliseconds>
+        <ttl>event_date + INTERVAL 3 DAY DELETE</ttl>
+    </query_log>
+
+    <part_log>
+        <database>system</database>
+        <table>part_log</table>
+        <flush_interval_milliseconds>15000</flush_interval_milliseconds>
+        <ttl>event_date + INTERVAL 3 DAY DELETE</ttl>
+    </part_log>
+</clickhouse>

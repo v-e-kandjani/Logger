@@ -291,17 +291,21 @@ func (p *Pipeline) workerLoop() {
 				} else {
 					event.DeviceGroup = "Registered"
 				}
+				needVendor := dev.Vendor == "" && (event.Vendor == "" || event.Vendor == "Generic")
+				needProduct := dev.DeviceType == "" && (event.Product == "" || event.Product == "Unknown")
+				var detected detector.DetectionResult
+				if needVendor || needProduct {
+					detected = detector.Detect(event.RawMessage, event.Hostname, event.ApplicationName)
+				}
 				if dev.Vendor != "" {
 					event.Vendor = dev.Vendor
-				} else if event.Vendor == "" || event.Vendor == "Generic" {
-					detection := detector.Detect(event.RawMessage, event.Hostname, event.ApplicationName)
-					event.Vendor = detection.Vendor
+				} else if needVendor {
+					event.Vendor = detected.Vendor
 				}
 				if dev.DeviceType != "" {
 					event.Product = dev.DeviceType
-				} else if event.Product == "" || event.Product == "Unknown" {
-					detection := detector.Detect(event.RawMessage, event.Hostname, event.ApplicationName)
-					event.Product = detection.DeviceType
+				} else if needProduct {
+					event.Product = detected.DeviceType
 				}
 				// Asynchronously update last_seen_at in postgres (rate-limited)
 				if shouldUpdateDB {
