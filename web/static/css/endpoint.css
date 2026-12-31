@@ -265,3 +265,79 @@
     border: 1px solid var(--border-color);
     border-radius: 8px;
 }
+
+/* HTML5 RDP / SSH Viewer & Edge-to-Edge Fullscreen Fit */
+.rdp-html5-dialog {
+    max-width: 96vw !important;
+    width: 96vw !important;
+    height: 92vh;
+    max-height: 94vh !important;
+    display: flex;
+    flex-direction: column;
+    background: #070b14;
+    overflow: hidden;
+}
+
+.rdp-html5-toolbar {
+    padding: 8px 14px;
+    border-bottom: 1px solid #1e293b;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    flex-shrink: 0;
+    background: #0b1120;
+}
+
+.rdp-html5-stage {
+    padding: 6px;
+    flex: 1 1 auto;
+    min-height: 0;
+    min-width: 0;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: auto;
+    background: #030712;
+}
+
+.rdp-html5-canvas {
+    display: block;
+    border: 1px solid #1e293b;
+    border-radius: 4px;
+    outline: none;
+    cursor: default;
+    image-rendering: auto;
+    flex-shrink: 0;
+}
+
+.rdp-html5-dialog:fullscreen,
+.rdp-html5-dialog:-webkit-full-screen {
+    width: 100vw !important;
+    height: 100vh !important;
+    max-width: 100vw !important;
+    max-height: 100vh !important;
+    border-radius: 0 !important;
+    border: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #030712 !important;
+}
+
+.rdp-html5-dialog:fullscreen .rdp-html5-toolbar,
+.rdp-html5-dialog:-webkit-full-screen .rdp-html5-toolbar {
+    padding: 5px 12px;
+}
+
+.rdp-html5-dialog:fullscreen .rdp-html5-stage,
+.rdp-html5-dialog:-webkit-full-screen .rdp-html5-stage {
+    padding: 0;
+}
+
+.rdp-html5-dialog:fullscreen .rdp-html5-canvas,
+.rdp-html5-dialog:-webkit-full-screen .rdp-html5-canvas {
+    border: none;
+    border-radius: 0;
+}

@@ -259,15 +259,25 @@ func BridgeGuacamoleWS(
 	}
 
 	width := params.Width
-	if width <= 0 || width > 3840 {
+	if width <= 0 || width > 4096 {
 		width = 1280
 	}
+	if width < 640 {
+		width = 640
+	}
+	width &^= 1 // Windows RDPEDISP display-update requires even dimensions
+
 	height := params.Height
 	if height <= 0 || height > 2160 {
 		height = 800
 	}
+	if height < 480 {
+		height = 480
+	}
+	height &^= 1
+
 	dpi := params.DPI
-	if dpi <= 0 {
+	if dpi < 72 || dpi > 240 {
 		dpi = 96
 	}
 	secMode := strings.ToLower(strings.TrimSpace(params.Security))

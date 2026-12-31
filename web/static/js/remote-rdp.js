@@ -9,6 +9,11 @@
     let guacStreams = new Map();
     let guacBuffer = '';
     let guacMouseMask = 0;
+    let guacResMode = 'auto';      // 'auto' or 'WxH'
+    let guacScaleMode = 'fit';     // 'fit' or 'native'
+    let guacLastSentSize = { w: 0, h: 0 };
+    let guacResizeTimer = null;
+    let guacConnected = false;
 
     function t(key, fallback) {
         if (window.i18n && typeof window.i18n.t === 'function') {
@@ -235,10 +240,20 @@
         const domain = (document.getElementById('rdp-html5-domain')?.value || '').trim();
         const saveToPAM = !credentialId && !!document.getElementById('rdp-html5-save-pam')?.checked;
         const security = document.getElementById('rdp-html5-security')?.value || 'any';
-        const resVal = document.getElementById('rdp-html5-res')?.value || '1280x800';
-        const [wStr, hStr] = resVal.split('x');
-        const width = parseInt(wStr || '1280', 10);
-        const height = parseInt(hStr || '800', 10);
+        const resVal = document.getElementById('rdp-html5-res')?.value || 'auto';
+        let width = 1280;
+        let height = 800;
+        if (resVal === 'auto') {
+            // Estimate initial modal stage dimensions so session opens already fitted
+            const estW = Math.floor((window.innerWidth * 0.94 - 16) / 2) * 2;
+            const estH = Math.floor((window.innerHeight * 0.88 - 54) / 2) * 2;
+            width = Math.max(800, Math.min(4096, estW || 1280));
+            height = Math.max(600, Math.min(2160, estH || 800));
+        } else {
+            const [wStr, hStr] = resVal.split('x');
+            width = clampEven(parseInt(wStr || '1280', 10), 640, 4096);
+            height = clampEven(parseInt(hStr || '800', 10), 480, 2160);
+        }
 
         if (btn) btn.disabled = true;
         try {
@@ -287,7 +302,7 @@
             if (passEl) passEl.value = '';
 
             closeRemoteDesktopModal();
-            openHTML5ViewerModal(data.session_id, data.ws_path, launcherAgent.hostname, proto, width, height);
+            openHTML5ViewerModal(data.session_id, data.ws_path, launcherAgent.hostname, proto, width, height, resVal);
         } catch (err) {
             if (typeof window.showToast === 'function') window.showToast(err.message, 'error');
         } finally {
@@ -317,7 +332,140 @@
         }
     }
 
-    function openHTML5ViewerModal(sessionId, wsPath, hostname, proto, width, height) {
+    function clampEven(val, min, max) {
+        const clamped = Math.max(min, Math.min(max, Math.floor(Number(val) || min)));
+        return clamped - (clamped % 2);
+    }
+
+    function updateResolutionBadge(w, h) {
+        const badge = document.getElementById('remote-html5-res-badge');
+        if (badge && w > 0 && h > 0) {
+            badge.textContent = `${w}×${h}`;
+        }
+    }
+
+    function updateScaleButtonLabel() {
+        const btn = document.getElementById('btn-remote-html5-scale');
+        if (!btn) return;
+        if (guacScaleMode === 'fit') {
+            btn.textContent = t('rdp_scale_fit', 'Ölçek: Sığdır');
+        } else {
+            btn.textContent = t('rdp_scale_native', 'Ölçek: 1:1');
+        }
+    }
+
+    function computeStageTargetSize() {
+        const stage = document.getElementById('remote-html5-stage');
+        const dialog = document.getElementById('remote-html5-dialog');
+        if (!stage) return { w: 1280, h: 800 };
+        const isFS = document.fullscreenElement === dialog || document.webkitFullscreenElement === dialog;
+        const pad = isFS ? 0 : 12;
+        const availW = Math.max(640, (stage.clientWidth || window.innerWidth) - pad);
+        const availH = Math.max(480, (stage.clientHeight || (window.innerHeight - 60)) - pad);
+        return {
+            w: clampEven(availW, 640, 4096),
+            h: clampEven(availH, 480, 2160)
+        };
+    }
+
+    function applyHTML5CanvasScale() {
+        const canvas = document.getElementById('remote-html5-canvas');
+        const stage = document.getElementById('remote-html5-stage');
+        const dialog = document.getElementById('remote-html5-dialog');
+        if (!canvas || !stage) return;
+
+        const cw = Math.max(1, canvas.width || 1280);
+        const ch = Math.max(1, canvas.height || 800);
+
+        if (guacScaleMode === 'native') {
+            canvas.style.width = `${cw}px`;
+            canvas.style.height = `${ch}px`;
+            stage.style.alignItems = (ch > stage.clientHeight) ? 'flex-start' : 'center';
+            stage.style.justifyContent = (cw > stage.clientWidth) ? 'flex-start' : 'center';
+            return;
+        }
+
+        // Aspect-preserving Fit to Screen (exact mouse coordinate mapping preserved via getBoundingClientRect)
+        const isFS = document.fullscreenElement === dialog || document.webkitFullscreenElement === dialog;
+        const pad = isFS ? 0 : 12;
+        const availW = Math.max(100, (stage.clientWidth || window.innerWidth) - pad);
+        const availH = Math.max(100, (stage.clientHeight || (window.innerHeight - 60)) - pad);
+        const scale = Math.min(availW / cw, availH / ch);
+        canvas.style.width = `${Math.max(1, Math.floor(cw * scale))}px`;
+        canvas.style.height = `${Math.max(1, Math.floor(ch * scale))}px`;
+        stage.style.alignItems = 'center';
+        stage.style.justifyContent = 'center';
+    }
+
+    function requestRemoteResize(targetW, targetH, force = false) {
+        const w = clampEven(targetW, 640, 4096);
+        const h = clampEven(targetH, 480, 2160);
+        if (!guacWS || guacWS.readyState !== WebSocket.OPEN || !guacConnected) return false;
+        if (!force && guacLastSentSize.w === w && guacLastSentSize.h === h) return false;
+        guacLastSentSize = { w, h };
+        // Guacamole client->server display resize instruction (triggers Windows RDPEDISP display-update / SSH PTY resize)
+        sendGuac('size', w, h);
+        return true;
+    }
+
+    function scheduleAutoResize(delayMs = 240, force = false) {
+        if (guacResizeTimer) clearTimeout(guacResizeTimer);
+        guacResizeTimer = setTimeout(() => {
+            guacResizeTimer = null;
+            applyHTML5CanvasScale();
+            if (!guacConnected) return;
+            if (guacResMode === 'auto' || force) {
+                const { w, h } = computeStageTargetSize();
+                requestRemoteResize(w, h, force);
+            }
+        }, delayMs);
+    }
+
+    function onHTML5ResolutionChange() {
+        const sel = document.getElementById('remote-html5-res-select');
+        if (!sel) return;
+        const val = sel.value || 'auto';
+        guacResMode = val;
+        if (val === 'auto') {
+            const { w, h } = computeStageTargetSize();
+            requestRemoteResize(w, h, true);
+            applyHTML5CanvasScale();
+        } else {
+            const [wStr, hStr] = val.split('x');
+            const w = clampEven(parseInt(wStr || '1280', 10), 640, 4096);
+            const h = clampEven(parseInt(hStr || '800', 10), 480, 2160);
+            requestRemoteResize(w, h, true);
+            applyHTML5CanvasScale();
+        }
+        const canvas = document.getElementById('remote-html5-canvas');
+        if (canvas) canvas.focus();
+    }
+
+    function fitHTML5ResolutionNow() {
+        const sel = document.getElementById('remote-html5-res-select');
+        if (sel) sel.value = 'auto';
+        guacResMode = 'auto';
+        guacScaleMode = 'fit';
+        updateScaleButtonLabel();
+        const { w, h } = computeStageTargetSize();
+        const sent = requestRemoteResize(w, h, true);
+        applyHTML5CanvasScale();
+        if (sent && typeof window.showToast === 'function') {
+            window.showToast(`📐 ${t('rdp_toast_resized', 'Display resized to')} ${w}×${h}`, 'info');
+        }
+        const canvas = document.getElementById('remote-html5-canvas');
+        if (canvas) canvas.focus();
+    }
+
+    function toggleHTML5ScaleMode() {
+        guacScaleMode = (guacScaleMode === 'fit') ? 'native' : 'fit';
+        updateScaleButtonLabel();
+        applyHTML5CanvasScale();
+        const canvas = document.getElementById('remote-html5-canvas');
+        if (canvas) canvas.focus();
+    }
+
+    function openHTML5ViewerModal(sessionId, wsPath, hostname, proto, width, height, resMode = 'auto') {
         closeHTML5ViewerModal(false);
         const modal = document.getElementById('modal-remote-html5-viewer');
         const canvas = document.getElementById('remote-html5-canvas');
@@ -328,9 +476,18 @@
         guacStreams = new Map();
         guacBuffer = '';
         guacMouseMask = 0;
+        guacConnected = false;
+        guacResMode = resMode || 'auto';
+        guacScaleMode = 'fit';
+        guacLastSentSize = { w: width || 1280, h: height || 800 };
+
+        const resSel = document.getElementById('remote-html5-res-select');
+        if (resSel) resSel.value = guacResMode;
+        updateScaleButtonLabel();
 
         canvas.width = width || 1280;
         canvas.height = height || 800;
+        updateResolutionBadge(canvas.width, canvas.height);
         const ctx = canvas.getContext('2d');
         ctx.fillStyle = '#070b14';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -340,6 +497,7 @@
         if (hostEl) hostEl.textContent = `${hostname} (${proto.toUpperCase()} HTML5)`;
         setViewerStatus('badge-info', t('remote_shell_connecting', 'Connecting...'));
         modal.style.display = 'flex';
+        requestAnimationFrame(() => applyHTML5CanvasScale());
 
         const wsProto = window.location.protocol === 'https:' ? 'wss://' : 'ws://';
         const ws = new WebSocket(`${wsProto}${window.location.host}${wsPath}`);
@@ -361,6 +519,7 @@
         ws.onclose = () => {
             if (guacWS === ws) {
                 guacWS = null;
+                guacConnected = false;
                 setViewerStatus('badge-secondary', t('remote_shell_closed', 'Closed'));
             }
         };
@@ -412,7 +571,11 @@
 
         switch (op) {
             case 'ready':
+                guacConnected = true;
                 setViewerStatus('badge-success', t('remote_shell_connected', 'Connected'));
+                if (guacResMode === 'auto') {
+                    scheduleAutoResize(350, false);
+                }
                 break;
 
             case 'sync':
@@ -426,8 +589,14 @@
                 const h = parseInt(elems[3], 10);
                 const layer = getOrCreateLayer(layerIdx);
                 if (layer && w > 0 && h > 0) {
-                    layer.canvas.width = w;
-                    layer.canvas.height = h;
+                    if (layer.canvas.width !== w || layer.canvas.height !== h) {
+                        layer.canvas.width = w;
+                        layer.canvas.height = h;
+                    }
+                    if (layerIdx === 0) {
+                        updateResolutionBadge(w, h);
+                        applyHTML5CanvasScale();
+                    }
                 }
                 break;
             }
@@ -595,14 +764,51 @@
     function toggleHTML5Fullscreen() {
         const dialog = document.getElementById('remote-html5-dialog');
         if (!dialog) return;
-        if (!document.fullscreenElement) {
-            dialog.requestFullscreen?.().catch(() => {});
+        const isFS = document.fullscreenElement === dialog || document.webkitFullscreenElement === dialog;
+        if (!isFS) {
+            const req = dialog.requestFullscreen || dialog.webkitRequestFullscreen;
+            if (req) req.call(dialog)?.catch?.(() => {});
         } else {
-            document.exitFullscreen?.().catch(() => {});
+            const exit = document.exitFullscreen || document.webkitExitFullscreen;
+            if (exit) exit.call(document)?.catch?.(() => {});
         }
     }
 
+    function handleFullscreenChange() {
+        const dialog = document.getElementById('remote-html5-dialog');
+        const fsBtn = document.getElementById('btn-remote-html5-fs');
+        const isFS = !!dialog && (document.fullscreenElement === dialog || document.webkitFullscreenElement === dialog);
+        if (fsBtn) {
+            fsBtn.textContent = isFS ? '⤢' : '⛶';
+            fsBtn.title = isFS ? t('rdp_exit_fullscreen', 'Exit Fullscreen') : t('rdp_fullscreen', 'Fullscreen');
+        }
+        const modal = document.getElementById('modal-remote-html5-viewer');
+        if (!modal || modal.style.display === 'none') return;
+
+        // Immediately visually fit to fullscreen/modal stage, then trigger RDP display-update resize
+        requestAnimationFrame(() => applyHTML5CanvasScale());
+        if (isFS) {
+            // Entering fullscreen: automatically adapt remote desktop resolution to monitor size when in auto mode,
+            // or if user hasn't locked a custom preset
+            scheduleAutoResize(220, guacResMode === 'auto');
+        } else if (guacResMode === 'auto') {
+            // Exiting fullscreen: restore remote desktop resolution to fit modal stage cleanly
+            scheduleAutoResize(220, false);
+        }
+        const canvas = document.getElementById('remote-html5-canvas');
+        if (canvas) canvas.focus();
+    }
+
     function closeHTML5ViewerModal(hide = true) {
+        if (guacResizeTimer) {
+            clearTimeout(guacResizeTimer);
+            guacResizeTimer = null;
+        }
+        guacConnected = false;
+        const dialog = document.getElementById('remote-html5-dialog');
+        if (hide && dialog && (document.fullscreenElement === dialog || document.webkitFullscreenElement === dialog)) {
+            document.exitFullscreen?.().catch(() => {});
+        }
         if (guacWS) {
             try {
                 sendGuac('disconnect');
@@ -669,6 +875,17 @@
                 sendGuac('key', ks, 0);
             }
         });
+
+        document.addEventListener('fullscreenchange', handleFullscreenChange);
+        document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
+        window.addEventListener('resize', () => {
+            const modal = document.getElementById('modal-remote-html5-viewer');
+            if (!modal || modal.style.display === 'none') return;
+            applyHTML5CanvasScale();
+            if (guacResMode === 'auto') {
+                scheduleAutoResize(260, false);
+            }
+        });
     });
 
     window.openRemoteDesktopModal = openRemoteDesktopModal;
@@ -677,6 +894,9 @@
     window.startNativeRDPProxy = startNativeRDPProxy;
     window.startNativeSSHProxy = startNativeSSHProxy;
     window.launchHTML5RemoteDesktop = launchHTML5RemoteDesktop;
+    window.onHTML5ResolutionChange = onHTML5ResolutionChange;
+    window.fitHTML5ResolutionNow = fitHTML5ResolutionNow;
+    window.toggleHTML5ScaleMode = toggleHTML5ScaleMode;
     window.sendHTML5CtrlAltDel = sendHTML5CtrlAltDel;
     window.toggleHTML5Fullscreen = toggleHTML5Fullscreen;
     window.closeHTML5ViewerModal = closeHTML5ViewerModal;

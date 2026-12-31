@@ -285,6 +285,7 @@ func (h *Handler) handleRemoteHTML5Start(w http.ResponseWriter, r *http.Request)
 		CredentialID string `json:"credential_id"` // Light PAM zero-exposure server-side injection
 		Width        int    `json:"width"`
 		Height       int    `json:"height"`
+		DPI          int    `json:"dpi"`
 		Security     string `json:"security"` // any, nla, tls, rdp
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -365,11 +366,22 @@ func (h *Handler) handleRemoteHTML5Start(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	if req.Width <= 0 || req.Width > 3840 {
+	if req.Width <= 0 || req.Width > 4096 {
 		req.Width = 1280
 	}
+	if req.Width < 640 {
+		req.Width = 640
+	}
+	req.Width &^= 1
 	if req.Height <= 0 || req.Height > 2160 {
 		req.Height = 800
+	}
+	if req.Height < 480 {
+		req.Height = 480
+	}
+	req.Height &^= 1
+	if req.DPI < 72 || req.DPI > 240 {
+		req.DPI = 96
 	}
 
 	username := h.currentUsername(r)
@@ -404,7 +416,7 @@ func (h *Handler) handleRemoteHTML5Start(w http.ResponseWriter, r *http.Request)
 		Domain:     req.Domain,
 		Width:      req.Width,
 		Height:     req.Height,
-		DPI:        96,
+		DPI:        req.DPI,
 		Security:   req.Security,
 		IgnoreCert: true,
 		ExpiresAt:  time.Now().UTC().Add(2 * time.Minute),

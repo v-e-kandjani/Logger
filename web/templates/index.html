@@ -5,12 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Valtrivo LogSeal - Merkezi Log Yönetimi ve Zaman Damgalama</title>
     <link rel="icon" type="image/svg+xml" href="/static/images/favicon.svg">
-    <link rel="stylesheet" href="/static/css/tokens.css?v=1.14.9">
-    <link rel="stylesheet" href="/static/css/theme.css?v=1.14.9">
-    <link rel="stylesheet" href="/static/css/dashboard.css?v=1.14.9">
-    <link rel="stylesheet" href="/static/css/components.css?v=1.14.9">
-    <link rel="stylesheet" href="/static/css/endpoint.css?v=1.14.9">
-    <link rel="stylesheet" href="/static/css/reports.css?v=1.14.9">
+    <link rel="stylesheet" href="/static/css/tokens.css?v=1.14.10">
+    <link rel="stylesheet" href="/static/css/theme.css?v=1.14.10">
+    <link rel="stylesheet" href="/static/css/dashboard.css?v=1.14.10">
+    <link rel="stylesheet" href="/static/css/components.css?v=1.14.10">
+    <link rel="stylesheet" href="/static/css/endpoint.css?v=1.14.10">
+    <link rel="stylesheet" href="/static/css/reports.css?v=1.14.10">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
@@ -25,7 +25,7 @@
                     <img id="sidebar-brand-logo" src="/static/images/logo.svg" width="34" height="34" alt="Valtrivo LogSeal" style="display: block;">
                 </div>
                 <div class="brand-text">
-                    <h2>Valtrivo LogSeal <span class="badge badge-secondary" id="brand-version" style="font-size: 10px; font-weight: 600; vertical-align: middle;">v1.14.9</span></h2>
+                    <h2>Valtrivo LogSeal <span class="badge badge-secondary" id="brand-version" style="font-size: 10px; font-weight: 600; vertical-align: middle;">v1.14.10</span></h2>
                     <span style="font-size: 11px; color: var(--text-muted); display: block; margin-top: 2px;" data-i18n="app_subtitle">Merkezi Log Yönetimi ve Zaman Damgalama</span>
                     <span style="font-size: 10px; color: var(--accent); display: block; font-style: italic; margin-top: 2px;" data-i18n="app_tagline">“Her kayıt, zamanıyla kanıt.”</span>
                 </div>
@@ -4617,7 +4617,7 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
                 <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); margin-bottom: 20px;">
                     <div class="stat-card">
                         <div class="stat-header" data-i18n="upd_stat_installed_ver">Installed Version</div>
-                        <div class="stat-value" id="upd-current-version" style="font-size: 1.5rem;">v1.14.9</div>
+                        <div class="stat-value" id="upd-current-version" style="font-size: 1.5rem;">v1.14.10</div>
                         <div class="stat-sub">Valtrivo LogSeal Platform</div>
                     </div>
                     <div class="stat-card">
@@ -8004,9 +8004,14 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
                         <div>
                             <label style="font-size: 11px; color: var(--text-muted); display: block; margin-bottom: 4px;" data-i18n="rdp_lbl_resolution">Çözünürlük</label>
                             <select id="rdp-html5-res" class="form-control" style="font-size: 12px;">
-                                <option value="1280x800" selected>1280 × 800</option>
+                                <option value="auto" selected data-i18n="rdp_res_auto">Otomatik Sığdır (Pencere / Tam Ekran)</option>
+                                <option value="1280x720">1280 × 720 (HD)</option>
+                                <option value="1280x800">1280 × 800</option>
                                 <option value="1440x900">1440 × 900</option>
+                                <option value="1600x900">1600 × 900</option>
                                 <option value="1920x1080">1920 × 1080 (Full HD)</option>
+                                <option value="2560x1440">2560 × 1440 (2K QHD)</option>
+                                <option value="3840x2160">3840 × 2160 (4K UHD)</option>
                             </select>
                         </div>
                         <div>
@@ -8095,20 +8100,33 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
 
     <!-- MODAL: Full-Screen HTML5 RDP/SSH Canvas Viewer (Apache Guacamole) -->
     <div class="modal-backdrop" id="modal-remote-html5-viewer" style="display: none;">
-        <div class="modal" id="remote-html5-dialog" style="max-width: 96vw; width: 96vw; max-height: 94vh; display: flex; flex-direction: column; background: #070b14;">
-            <div class="modal-header" style="padding: 10px 14px; border-bottom: 1px solid #1e293b;">
+        <div class="modal rdp-html5-dialog" id="remote-html5-dialog">
+            <div class="modal-header rdp-html5-toolbar">
                 <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-                    <strong id="remote-html5-host" style="font-size: 0.98rem;">-</strong>
+                    <strong id="remote-html5-host" style="font-size: 0.95rem;">-</strong>
                     <span id="remote-html5-status" class="badge badge-info">Connecting...</span>
+                    <span id="remote-html5-res-badge" class="badge badge-secondary" style="font-family: var(--font-mono); font-size: 11px;">1280×800</span>
                 </div>
-                <div style="display: flex; align-items: center; gap: 6px;">
-                    <button class="btn btn-sm btn-outline" onclick="sendHTML5CtrlAltDel()">Ctrl+Alt+Del</button>
-                    <button class="btn btn-sm btn-outline" onclick="toggleHTML5Fullscreen()" title="Fullscreen">⛶</button>
-                    <button class="btn btn-sm btn-danger" onclick="closeHTML5ViewerModal()" data-i18n="remote_shell_btn_disconnect">Bağlantıyı Kes</button>
+                <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                    <select id="remote-html5-res-select" class="form-control" style="width: auto; min-width: 175px; padding: 3px 8px; height: 28px; font-size: 11.5px;" onchange="onHTML5ResolutionChange()">
+                        <option value="auto" selected data-i18n="rdp_res_auto">Otomatik Sığdır (Pencere / Tam Ekran)</option>
+                        <option value="1280x720">1280 × 720 (HD)</option>
+                        <option value="1280x800">1280 × 800</option>
+                        <option value="1440x900">1440 × 900</option>
+                        <option value="1600x900">1600 × 900</option>
+                        <option value="1920x1080">1920 × 1080 (Full HD)</option>
+                        <option value="2560x1440">2560 × 1440 (2K QHD)</option>
+                        <option value="3840x2160">3840 × 2160 (4K UHD)</option>
+                    </select>
+                    <button type="button" class="btn btn-sm btn-outline" id="btn-remote-html5-fit-now" onclick="fitHTML5ResolutionNow()" data-i18n="rdp_btn_fit_now" title="Resize remote desktop to fit current viewport">📐 Sığdır</button>
+                    <button type="button" class="btn btn-sm btn-outline" id="btn-remote-html5-scale" onclick="toggleHTML5ScaleMode()" data-i18n="rdp_scale_fit" title="Toggle Fit vs 1:1 Native scaling">Ölçek: Sığdır</button>
+                    <button type="button" class="btn btn-sm btn-outline" onclick="sendHTML5CtrlAltDel()">Ctrl+Alt+Del</button>
+                    <button type="button" class="btn btn-sm btn-outline" id="btn-remote-html5-fs" onclick="toggleHTML5Fullscreen()" title="Fullscreen">⛶</button>
+                    <button type="button" class="btn btn-sm btn-danger" onclick="closeHTML5ViewerModal()" data-i18n="remote_shell_btn_disconnect">Bağlantıyı Kes</button>
                 </div>
             </div>
-            <div class="modal-body" style="padding: 8px; flex: 1; display: flex; align-items: center; justify-content: center; overflow: auto; background: #030712;">
-                <canvas id="remote-html5-canvas" tabindex="0" width="1280" height="800" style="max-width: 100%; max-height: 82vh; border: 1px solid #1e293b; border-radius: 4px; outline: none; cursor: default;"></canvas>
+            <div class="modal-body rdp-html5-stage" id="remote-html5-stage">
+                <canvas id="remote-html5-canvas" class="rdp-html5-canvas" tabindex="0" width="1280" height="800"></canvas>
             </div>
         </div>
     </div>
@@ -9353,12 +9371,12 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
         </div>
     </div>
 
-    <script src="/static/js/marked.min.js?v=1.14.9"></script>
-    <script src="/static/js/translations.js?v=1.14.9"></script>
-    <script src="/static/js/remote-terminal.js?v=1.14.9"></script>
-    <script src="/static/js/remote-rdp.js?v=1.14.9"></script>
-    <script src="/static/js/fim-dlp-policy.js?v=1.14.9"></script>
-    <script src="/static/js/pam-vault.js?v=1.14.9"></script>
-    <script src="/static/js/app.js?v=1.14.9"></script>
+    <script src="/static/js/marked.min.js?v=1.14.10"></script>
+    <script src="/static/js/translations.js?v=1.14.10"></script>
+    <script src="/static/js/remote-terminal.js?v=1.14.10"></script>
+    <script src="/static/js/remote-rdp.js?v=1.14.10"></script>
+    <script src="/static/js/fim-dlp-policy.js?v=1.14.10"></script>
+    <script src="/static/js/pam-vault.js?v=1.14.10"></script>
+    <script src="/static/js/app.js?v=1.14.10"></script>
 </body>
 </html>
