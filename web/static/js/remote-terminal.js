@@ -35,6 +35,22 @@
             .replace(/"/g, '&quot;');
     }
 
+    async function parseJSONResponse(res) {
+        const text = await res.text();
+        const trimmed = (text || '').trim();
+        if (trimmed.startsWith('<')) {
+            throw new Error(t(
+                'rdp_err_backend_html',
+                'Backend API returned HTML instead of JSON. Please rebuild and restart Docker on the server (sudo git pull origin main && sudo docker compose build syslog-app && sudo docker compose up -d).'
+            ));
+        }
+        try {
+            return trimmed ? JSON.parse(trimmed) : {};
+        } catch (_) {
+            throw new Error(trimmed || `HTTP ${res.status}`);
+        }
+    }
+
     function renderAnsiToHtml(raw) {
         // Strip OSC sequences (e.g., terminal title updates) and bracketed paste toggles
         let cleaned = raw
@@ -159,7 +175,7 @@
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ agent_id: agentId, cols, rows })
             });
-            const data = await res.json();
+            const data = await parseJSONResponse(res);
             if (!res.ok) {
                 throw new Error(data.error || `HTTP ${res.status}`);
             }
@@ -370,8 +386,8 @@
         try {
             const tenant = (typeof currentTenantContext !== 'undefined' && currentTenantContext) || localStorage.getItem('active_tenant_slug') || 'default';
             const res = await fetch(`/api/v1/endpoint/remote/sessions?tenant=${encodeURIComponent(tenant)}`);
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            const data = await res.json();
+            const data = await parseJSONResponse(res);
+            if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
             const sessions = data.sessions || [];
             if (sessions.length === 0) {
                 tbody.innerHTML = `<tr><td colspan="8" class="text-center" style="color: var(--text-muted); padding: 20px;">${escHtml(t('remote_sessions_empty', 'No remote access sessions recorded yet.'))}</td></tr>`;

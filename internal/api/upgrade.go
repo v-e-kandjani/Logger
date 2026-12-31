@@ -556,12 +556,17 @@ func (h *Handler) handleSystemUpdateApply(w http.ResponseWriter, r *http.Request
 		}
 		builtAny := false
 		for _, binTgt := range binTargets {
+			tmpTgt := binTgt + ".new"
 			buildCmd := exec.CommandContext(ctx, "go", "build", "-trimpath",
 				fmt.Sprintf("-ldflags=-s -w -X github.com/syslog-platform/logger/internal/version.CommitSHA=%s -X github.com/syslog-platform/logger/internal/version.Version=%s -X github.com/syslog-platform/logger/internal/version.BuildDate=%s",
 					shortSHA, version.Version, time.Now().Format("2006-01-02")),
-				"-o", binTgt, "./cmd/server/main.go")
+				"-o", tmpTgt, "./cmd/server/main.go")
 			if out, err := buildCmd.CombinedOutput(); err != nil {
+				_ = os.Remove(tmpTgt)
 				sendProgress(91, "GO_BUILD_WARN", "go build: "+strings.TrimSpace(string(out)), false, true, nil)
+			} else if rErr := os.Rename(tmpTgt, binTgt); rErr != nil {
+				_ = os.Remove(tmpTgt)
+				sendProgress(91, "GO_BUILD_WARN", "atomic swap failed: "+rErr.Error(), false, true, nil)
 			} else {
 				sendProgress(91, "GO_BUILD", fmt.Sprintf("Platform binary recompiled successfully (%s)", binTgt), false, true, nil)
 				builtAny = true

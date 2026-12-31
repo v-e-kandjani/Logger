@@ -26,6 +26,22 @@
             .replace(/"/g, '&quot;');
     }
 
+    async function parseJSONResponse(res) {
+        const text = await res.text();
+        const trimmed = (text || '').trim();
+        if (trimmed.startsWith('<')) {
+            throw new Error(t(
+                'rdp_err_backend_html',
+                'Backend API returned HTML instead of JSON. Please rebuild and restart Docker on the server (sudo git pull origin main && sudo docker compose build syslog-app && sudo docker compose up -d).'
+            ));
+        }
+        try {
+            return trimmed ? JSON.parse(trimmed) : {};
+        } catch (_) {
+            throw new Error(trimmed || `HTTP ${res.status}`);
+        }
+    }
+
     function encodeGuac(...elems) {
         return elems.map(el => {
             const s = String(el ?? '');
@@ -71,19 +87,23 @@
         }
         try {
             const res = await fetch('/api/v1/endpoint/remote/capabilities');
-            if (res.ok) {
-                const cap = await res.json();
-                if (badge) {
-                    if (cap.html5_rdp_available) {
-                        badge.className = 'badge badge-success';
-                        badge.textContent = `● guacd Online (${cap.guacd_addr})`;
-                    } else {
-                        badge.className = 'badge badge-warning';
-                        badge.textContent = `⚠ guacd Offline (${cap.guacd_addr})`;
-                    }
+            const cap = await parseJSONResponse(res);
+            if (!res.ok) throw new Error(cap.error || `HTTP ${res.status}`);
+            if (badge) {
+                if (cap.html5_rdp_available) {
+                    badge.className = 'badge badge-success';
+                    badge.textContent = `● guacd Online (${cap.guacd_addr})`;
+                } else {
+                    badge.className = 'badge badge-warning';
+                    badge.textContent = `⚠ guacd Offline (${cap.guacd_addr})`;
                 }
             }
-        } catch (_) {}
+        } catch (err) {
+            if (badge) {
+                badge.className = 'badge badge-danger';
+                badge.textContent = `⚠ ${t('rdp_badge_rebuild_req', 'Backend Rebuild Required (v1.14.4)')}`;
+            }
+        }
     }
 
     function closeRemoteDesktopModal() {
@@ -121,7 +141,7 @@
                     username: user
                 })
             });
-            const data = await res.json();
+            const data = await parseJSONResponse(res);
             if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
 
             if (box) {
@@ -177,7 +197,7 @@
                     username: user
                 })
             });
-            const data = await res.json();
+            const data = await parseJSONResponse(res);
             if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
 
             if (box) {
@@ -227,7 +247,7 @@
                     height
                 })
             });
-            const data = await res.json();
+            const data = await parseJSONResponse(res);
             if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
 
             // Clear password field immediately from DOM

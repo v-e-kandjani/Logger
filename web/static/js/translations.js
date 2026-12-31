@@ -4,7 +4,7 @@ const translations = {
         // Brand & Header
         app_name: "Valtrivo LogSeal",
         tenant_ctx_label: "Aktif Kiracı",
-        app_version: "v1.14.3",
+        app_version: "v1.14.4",
         btn_dl_win_setup_exe: "🪟 Windows Setup (.exe) İndir",
         btn_dl_mac_dmg: "🍏 macOS Installer (.dmg) İndir",
         btn_dl_mac_pkg: "📦 macOS Paketi (.pkg) İndir",
@@ -2008,14 +2008,16 @@ const translations = {
         ssh_btn_create_native: "SSH Proxy Tüneli Aç",
         ssh_native_ready: "IP Kilitli Yerel SSH Proxy Hazır",
         ssh_btn_copy_cmd: "SSH Komutunu Kopyala",
-        rdp_html5_handshaking: "guacd ile el sıkışılıyor..."
+        rdp_html5_handshaking: "guacd ile el sıkışılıyor...",
+        rdp_err_backend_html: "Sunucu API yerine HTML döndürdü (arka uç güncel değil). Sunucuda konteyneri yeniden derleyin: sudo git pull origin main && sudo docker compose build syslog-app && sudo docker compose up -d",
+        rdp_badge_rebuild_req: "Arka Uç Yeniden Derlenmeli (Docker)"
     },
 
     en: {
         // Brand & Header
         app_name: "Valtrivo LogSeal",
         tenant_ctx_label: "Active Tenant",
-        app_version: "v1.14.3",
+        app_version: "v1.14.4",
         btn_dl_win_setup_exe: "🪟 Download Windows Setup (.exe)",
         btn_dl_mac_dmg: "🍏 Download macOS Installer (.dmg)",
         btn_dl_mac_pkg: "📦 Download macOS Package (.pkg)",
@@ -4019,7 +4021,9 @@ const translations = {
         ssh_btn_create_native: "Open SSH Proxy Tunnel",
         ssh_native_ready: "IP-Locked Native SSH Proxy Ready",
         ssh_btn_copy_cmd: "Copy SSH Command",
-        rdp_html5_handshaking: "Handshaking with guacd..."
+        rdp_html5_handshaking: "Handshaking with guacd...",
+        rdp_err_backend_html: "Backend API returned HTML instead of JSON (container backend is outdated). Rebuild and restart on the server: sudo git pull origin main && sudo docker compose build syslog-app && sudo docker compose up -d",
+        rdp_badge_rebuild_req: "Backend Rebuild Required (Docker)"
     }
 };
 

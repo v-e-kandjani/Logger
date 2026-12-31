@@ -1731,6 +1731,12 @@ func (h *Handler) serveArchiveBundleZip(w http.ResponseWriter, r *http.Request, 
 }
 
 func (h *Handler) handleDashboardUI(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		writeJSON(w, http.StatusNotFound, map[string]string{
+			"error": fmt.Sprintf("API endpoint not found: %s (rebuild and restart syslog-app container to activate new routes)", r.URL.Path),
+		})
+		return
+	}
 	http.ServeFile(w, r, "./web/templates/index.html")
 }
 
