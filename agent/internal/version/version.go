@@ -9,9 +9,9 @@ import (
 const (
 	// DefaultAgentVersion represents the standalone semantic version of the native LOGGER Agent daemon.
 	// This versioning is intentionally decoupled from the LogSeal platform version.
-	DefaultAgentVersion = "v0.1.12"
-	DefaultBuildDate    = "2026-10-25"
-	DefaultCommitSHA    = "077b73a"
+	DefaultAgentVersion = "v0.1.13"
+	DefaultBuildDate    = "2026-12-31"
+	DefaultCommitSHA    = "550b07a"
 )
 
 var (

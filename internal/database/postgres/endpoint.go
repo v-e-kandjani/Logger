@@ -9,8 +9,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -988,23 +992,71 @@ func (db *DB) UpdateAgentHeartbeat(ctx context.Context, hb models.AgentHeartbeat
 	}
 
 	// Auto-Update check: Offer latest agent binary if connected agent is running an older build
+	// and we can provide a verified SHA-256 digest for the hosted binary.
 	latestAgentVer := version.LatestAgentVersion
 	if hb.AgentVersion != "" && version.IsAgentVersionNewer(latestAgentVer, hb.AgentVersion) {
-		downloadURL := "/static/bin/logger-agent-linux-amd64"
+		binaryName := "logger-agent-linux-amd64"
 		if strings.EqualFold(osType, "windows") {
-			downloadURL = "/static/bin/logger-agent-windows-amd64.exe"
+			binaryName = "logger-agent-windows-amd64.exe"
 		} else if strings.EqualFold(osType, "darwin") {
-			downloadURL = "/static/bin/logger-agent-darwin-universal"
+			binaryName = "logger-agent-darwin-universal"
 		} else if strings.EqualFold(arch, "arm64") {
-			downloadURL = "/static/bin/logger-agent-linux-arm64"
+			binaryName = "logger-agent-linux-arm64"
 		}
 
-		resp.UpgradeAvailable = true
-		resp.TargetVersion = latestAgentVer
-		resp.DownloadURL = downloadURL
+		if checksum := getHostedAgentBinarySHA256(binaryName); checksum != "" {
+			resp.UpgradeAvailable = true
+			resp.TargetVersion = latestAgentVer
+			resp.DownloadURL = "/static/bin/" + binaryName
+			resp.ChecksumSHA256 = checksum
+		}
 	}
 
 	return resp, nil
+}
+
+type cachedBinaryHash struct {
+	modTime time.Time
+	size    int64
+	sha256  string
+}
+
+var agentBinaryHashCache sync.Map
+
+func getHostedAgentBinarySHA256(binaryName string) string {
+	candidates := []string{
+		filepath.Join("web", "static", "bin", binaryName),
+		filepath.Join("/opt/syslog-platform", "web", "static", "bin", binaryName),
+	}
+	for _, p := range candidates {
+		info, err := os.Stat(p)
+		if err != nil || info.IsDir() || info.Size() == 0 {
+			continue
+		}
+		if cached, ok := agentBinaryHashCache.Load(p); ok {
+			if entry, ok := cached.(cachedBinaryHash); ok && entry.size == info.Size() && entry.modTime.Equal(info.ModTime()) {
+				return entry.sha256
+			}
+		}
+		f, err := os.Open(p)
+		if err != nil {
+			continue
+		}
+		h := sha256.New()
+		_, copyErr := io.Copy(h, f)
+		_ = f.Close()
+		if copyErr != nil {
+			continue
+		}
+		sum := hex.EncodeToString(h.Sum(nil))
+		agentBinaryHashCache.Store(p, cachedBinaryHash{
+			modTime: info.ModTime(),
+			size:    info.Size(),
+			sha256:  sum,
+		})
+		return sum
+	}
+	return ""
 }
 
 // ListAgents returns agents filtered by tenant

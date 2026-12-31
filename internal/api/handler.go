@@ -8,6 +8,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -40,8 +41,21 @@ import (
 	"github.com/syslog-platform/logger/internal/version"
 )
 
+func checkWebSocketOrigin(r *http.Request) bool {
+	origin := strings.TrimSpace(r.Header.Get("Origin"))
+	if origin == "" {
+		// Non-browser clients do not send an Origin header
+		return true
+	}
+	u, err := url.Parse(origin)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	return strings.EqualFold(u.Host, r.Host)
+}
+
 var upgrader = websocket.Upgrader{
-	CheckOrigin: func(r *http.Request) bool { return true },
+	CheckOrigin: checkWebSocketOrigin,
 }
 
 type Handler struct {
@@ -58,6 +72,7 @@ type Handler struct {
 	nodeName         string
 	sessions         *SessionManager
 	mfaTickets       *MFATicketManager
+	authLimiter      *AuthRateLimiter
 	httpsMgr         *https.Manager
 	resultCache      *cache.ResultCache
 	evidenceSealer   *archive.EvidenceSealer
@@ -131,6 +146,7 @@ func NewHandler(
 		nodeName:         node,
 		sessions:         NewSessionManager(),
 		mfaTickets:       NewMFATicketManager(),
+		authLimiter:      NewAuthRateLimiter(authRateLimitMaxAttempts, authRateLimitWindow),
 		resultCache:      cache.GetResultCache(),
 		quotaEnforcer:    quota.NewQuotaEnforcer(pg),
 	}

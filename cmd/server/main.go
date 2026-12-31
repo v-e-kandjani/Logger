@@ -74,11 +74,15 @@ func main() {
 		log.Println("[PostgreSQL] Demo device seeding disabled (Clean inventory mode)")
 	}
 
-	// Seed default administrator if users table empty
-	if err := pgDB.SeedDefaultUser(context.Background(), "admin", "admin5651!"); err != nil {
+	// Seed default administrator if users table empty (override via DEFAULT_ADMIN_PASSWORD env var; never log password)
+	initialAdminPass := strings.TrimSpace(os.Getenv("DEFAULT_ADMIN_PASSWORD"))
+	if initialAdminPass == "" {
+		initialAdminPass = "admin5651!"
+	}
+	if err := pgDB.SeedDefaultUser(context.Background(), "admin", initialAdminPass); err != nil {
 		log.Printf("[PostgreSQL] Warning seeding default admin user: %v", err)
 	} else {
-		log.Println("[PostgreSQL] Security administrator verified (admin / admin5651!)")
+		log.Println("[PostgreSQL] Default administrator account verified (ensure initial password is changed after first login)")
 	}
 
 	// Verify & auto-migrate SIEM detection rules and alert schema

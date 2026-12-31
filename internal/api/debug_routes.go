@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"html/template"
@@ -157,18 +158,28 @@ func (h *Handler) handleSupportDownload(w http.ResponseWriter, r *http.Request) 
 	if token == "" {
 		token = strings.TrimSpace(r.FormValue("token"))
 	}
+	userParam := strings.TrimSpace(r.FormValue("username"))
+	passParam := strings.TrimSpace(r.FormValue("password"))
 
-	if passcode != "" && strings.EqualFold(passcode, bundle.AccessPasscode) {
+	attemptingAuth := !authorized && (r.Method == http.MethodPost || passcode != "" || token != "" || userParam != "" || passParam != "")
+	limitKey := "support:" + getClientIP(r)
+	if attemptingAuth && h.authLimiter != nil {
+		if allowed, retryAfter := h.authLimiter.Allow(limitKey); !allowed {
+			w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
+			http.Error(w, "Too many failed download authentication attempts. Please try again later.", http.StatusTooManyRequests)
+			return
+		}
+	}
+
+	if passcode != "" && subtle.ConstantTimeCompare([]byte(strings.ToUpper(passcode)), []byte(strings.ToUpper(bundle.AccessPasscode))) == 1 {
 		authorized = true
 	}
-	if token != "" && token == bundle.AccessToken {
+	if token != "" && subtle.ConstantTimeCompare([]byte(token), []byte(bundle.AccessToken)) == 1 {
 		authorized = true
 	}
 
 	// Check 3: Submitted Root Superadmin login credentials in download form
-	userParam := strings.TrimSpace(r.FormValue("username"))
-	passParam := strings.TrimSpace(r.FormValue("password"))
-	if userParam != "" && passParam != "" {
+	if !authorized && userParam != "" && passParam != "" {
 		u, uErr := h.pgDB.GetUserByUsername(ctx, userParam)
 		if uErr == nil && u.IsEnabled && (u.Role == "Super Administrator" || u.Role == "Administrator") {
 			if bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(passParam)) == nil {
@@ -179,8 +190,16 @@ func (h *Handler) handleSupportDownload(w http.ResponseWriter, r *http.Request) 
 		} else {
 			authErrorMsg = "Geçersiz kullanıcı adı / Invalid username"
 		}
-	} else if (r.Method == http.MethodPost || passcode != "") && !authorized && authErrorMsg == "" {
+	} else if (r.Method == http.MethodPost || passcode != "" || token != "") && !authorized && authErrorMsg == "" {
 		authErrorMsg = "Hatalı güvenlik şifresi (Passcode) / Invalid access passcode"
+	}
+
+	if attemptingAuth {
+		if authorized {
+			h.authLimiter.Reset(limitKey)
+		} else {
+			h.authLimiter.RecordFailure(limitKey)
+		}
 	}
 
 	// If authorized, stream the tar.gz file

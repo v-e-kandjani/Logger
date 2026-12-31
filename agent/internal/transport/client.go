@@ -48,6 +48,17 @@ func (c *Client) SetAuthToken(token string) {
 	c.authToken = token
 }
 
+// CloneHTTPClient returns a copy of the configured HTTP client (preserving TLS settings) with a custom timeout.
+func (c *Client) CloneHTTPClient(timeout time.Duration) *http.Client {
+	if c == nil || c.httpClient == nil {
+		return &http.Client{Timeout: timeout}
+	}
+	return &http.Client{
+		Transport: c.httpClient.Transport,
+		Timeout:   timeout,
+	}
+}
+
 // PostJSON sends an HTTP POST with JSON body and decodes JSON response
 func (c *Client) PostJSON(ctx context.Context, endpoint string, reqData any, respData any) error {
 	var bodyReader io.Reader

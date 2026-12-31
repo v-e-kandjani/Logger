@@ -2,6 +2,9 @@ package updater
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"log"
@@ -14,9 +17,40 @@ import (
 	"time"
 )
 
-// ApplyUpgrade downloads the new agent binary from the connected server and performs an in-place upgrade
-func ApplyUpgrade(ctx context.Context, serverURL, downloadPath, targetVersion string) error {
-	log.Printf("[LOGGER Auto-Updater] Initiating in-place upgrade to %s from %s%s...", targetVersion, serverURL, downloadPath)
+// ValidateSHA256Hex ensures a checksum string is a valid 64-character lowercase/uppercase hex SHA-256 digest.
+func ValidateSHA256Hex(sum string) (string, error) {
+	normalized := strings.ToLower(strings.TrimSpace(sum))
+	if len(normalized) != 64 {
+		return "", fmt.Errorf("expected 64-character SHA-256 checksum, got length %d", len(normalized))
+	}
+	if _, err := hex.DecodeString(normalized); err != nil {
+		return "", fmt.Errorf("invalid hex SHA-256 checksum: %w", err)
+	}
+	return normalized, nil
+}
+
+// VerifyFileSHA256 verifies that the SHA-256 digest of reader matches expectedHex in constant time.
+func VerifyFileSHA256(actualHex, expectedHex string) error {
+	normExpected, err := ValidateSHA256Hex(expectedHex)
+	if err != nil {
+		return err
+	}
+	normActual := strings.ToLower(strings.TrimSpace(actualHex))
+	if subtle.ConstantTimeCompare([]byte(normActual), []byte(normExpected)) != 1 {
+		return fmt.Errorf("SHA-256 mismatch: expected %s, got %s", normExpected, normActual)
+	}
+	return nil
+}
+
+// ApplyUpgrade downloads the new agent binary from the connected server, verifies its SHA-256 checksum,
+// and performs an in-place upgrade using the provided HTTP client (preserving agent TLS config).
+func ApplyUpgrade(ctx context.Context, serverURL, downloadPath, targetVersion, expectedSHA256 string, httpClient *http.Client) error {
+	normExpected, err := ValidateSHA256Hex(expectedSHA256)
+	if err != nil {
+		return fmt.Errorf("refusing unverified upgrade to %s: %w", targetVersion, err)
+	}
+
+	log.Printf("[LOGGER Auto-Updater] Initiating verified in-place upgrade to %s from %s%s...", targetVersion, serverURL, downloadPath)
 
 	execPath, err := os.Executable()
 	if err != nil {
@@ -54,7 +88,10 @@ func ApplyUpgrade(ctx context.Context, serverURL, downloadPath, targetVersion st
 		return fmt.Errorf("creating download request: %w", err)
 	}
 
-	client := &http.Client{Timeout: 3 * time.Minute}
+	client := httpClient
+	if client == nil {
+		client = &http.Client{Timeout: 3 * time.Minute}
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		tempFile.Close()
@@ -67,7 +104,8 @@ func ApplyUpgrade(ctx context.Context, serverURL, downloadPath, targetVersion st
 		return fmt.Errorf("server returned HTTP %d for agent upgrade binary", resp.StatusCode)
 	}
 
-	copied, err := io.Copy(tempFile, resp.Body)
+	hasher := sha256.New()
+	copied, err := io.Copy(io.MultiWriter(tempFile, hasher), resp.Body)
 	_ = tempFile.Close()
 	if err != nil {
 		return fmt.Errorf("writing downloaded binary: %w", err)
@@ -76,10 +114,15 @@ func ApplyUpgrade(ctx context.Context, serverURL, downloadPath, targetVersion st
 		return fmt.Errorf("downloaded binary size too small (%d bytes), aborting upgrade", copied)
 	}
 
+	actualSHA256 := hex.EncodeToString(hasher.Sum(nil))
+	if err := VerifyFileSHA256(actualSHA256, normExpected); err != nil {
+		return fmt.Errorf("aborting upgrade to %s: %w", targetVersion, err)
+	}
+
 	// Make executable
 	_ = os.Chmod(tempPath, 0755)
 
-	log.Printf("[LOGGER Auto-Updater] Download completed (%d bytes). Applying binary replacement...", copied)
+	log.Printf("[LOGGER Auto-Updater] Download completed and SHA-256 verified (%d bytes, %s). Applying binary replacement...", copied, actualSHA256[:16])
 
 	if runtime.GOOS == "windows" {
 		// Windows: running exe cannot be directly overwritten while running.

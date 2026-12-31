@@ -333,9 +333,10 @@ func (a *Agent) sendHeartbeat(ctx context.Context) {
 		a.isUpgrading = true
 		a.lastUpgradeAttempt = time.Now()
 		go func() {
-			log.Printf("[LOGGER Agent] Server offered auto-upgrade to %s (Current: %s). Starting download...",
+			log.Printf("[LOGGER Agent] Server offered auto-upgrade to %s (Current: %s). Starting verified download...",
 				resp.TargetVersion, version.Version)
-			if err := updater.ApplyUpgrade(context.Background(), a.cfg.ServerURL, resp.DownloadURL, resp.TargetVersion); err != nil {
+			upgradeClient := a.client.CloneHTTPClient(3 * time.Minute)
+			if err := updater.ApplyUpgrade(context.Background(), a.cfg.ServerURL, resp.DownloadURL, resp.TargetVersion, resp.ChecksumSHA256, upgradeClient); err != nil {
 				log.Printf("[LOGGER Auto-Updater] Upgrade failed: %v", err)
 				a.lastUpgradeFailedVersion = resp.TargetVersion
 				a.isUpgrading = false

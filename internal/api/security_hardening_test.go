@@ -3,11 +3,13 @@ package api
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
@@ -353,4 +355,90 @@ func TestGetClientIPSpoofingResistance(t *testing.T) {
 			t.Fatalf("expected fallback to peer IP 10.10.0.5 on malformed XFF, got %q", got)
 		}
 	})
+}
+
+func TestCheckWebSocketOrigin(t *testing.T) {
+	cases := []struct {
+		name   string
+		host   string
+		origin string
+		want   bool
+	}{
+		{"NoOriginNonBrowser", "siem.local:8443", "", true},
+		{"SameOriginHTTPS", "siem.local:8443", "https://siem.local:8443", true},
+		{"SameOriginCaseInsensitive", "SIEM.LOCAL:8080", "http://siem.local:8080", true},
+		{"CrossOriginEvilSite", "siem.local:8443", "https://evil.example.com", false},
+		{"CrossOriginDifferentPort", "siem.local:8443", "https://siem.local:9999", false},
+		{"MalformedOrigin", "siem.local:8443", "://bad-origin", false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodGet, "/api/v1/logs/live", nil)
+			r.Host = tc.host
+			if tc.origin != "" {
+				r.Header.Set("Origin", tc.origin)
+			}
+			if got := checkWebSocketOrigin(r); got != tc.want {
+				t.Errorf("checkWebSocketOrigin(host=%q, origin=%q) = %v, want %v", tc.host, tc.origin, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestAuthRateLimiter(t *testing.T) {
+	rl := NewAuthRateLimiter(3, 1*time.Minute)
+	key := "login:203.0.113.10"
+
+	for i := 0; i < 3; i++ {
+		if ok, _ := rl.Allow(key); !ok {
+			t.Fatalf("expected attempt %d to be allowed", i+1)
+		}
+		rl.RecordFailure(key)
+	}
+
+	if ok, retry := rl.Allow(key); ok || retry < 1 {
+		t.Fatalf("expected 4th attempt to be blocked with retryAfter >= 1, got ok=%v retry=%d", ok, retry)
+	}
+
+	rl.Reset(key)
+	if ok, _ := rl.Allow(key); !ok {
+		t.Fatal("expected key to be allowed after Reset")
+	}
+
+	// Concurrent race check
+	var wg sync.WaitGroup
+	for g := 0; g < 8; g++ {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for i := 0; i < 50; i++ {
+				_, _ = rl.Allow("login:198.51.100.1")
+				rl.RecordFailure("login:198.51.100.1")
+				if i%10 == 0 {
+					rl.Reset("login:198.51.100.1")
+				}
+			}
+		}(g)
+	}
+	wg.Wait()
+}
+
+func TestIsHTTPSRequest(t *testing.T) {
+	rPlain := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", nil)
+	if isHTTPSRequest(rPlain) {
+		t.Fatal("expected plain HTTP request to return false")
+	}
+
+	rProxy := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", nil)
+	rProxy.Header.Set("X-Forwarded-Proto", "https")
+	if !isHTTPSRequest(rProxy) {
+		t.Fatal("expected X-Forwarded-Proto: https to return true")
+	}
+
+	rTLS := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", nil)
+	rTLS.TLS = &tls.ConnectionState{}
+	if !isHTTPSRequest(rTLS) {
+		t.Fatal("expected direct TLS request to return true")
+	}
 }

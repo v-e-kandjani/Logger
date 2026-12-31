@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -17,9 +18,158 @@ import (
 )
 
 const (
-	SessionCookieName = "syslog_session"
-	SessionDuration   = 24 * time.Hour
+	SessionCookieName        = "syslog_session"
+	SessionDuration          = 24 * time.Hour
+	authRateLimitMaxAttempts = 10
+	authRateLimitWindow      = 5 * time.Minute
 )
+
+func isHTTPSRequest(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	if r.TLS != nil {
+		return true
+	}
+	return strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "https")
+}
+
+type authAttemptRecord struct {
+	failures []time.Time
+}
+
+// AuthRateLimiter provides per-IP sliding-window brute-force protection for authentication endpoints.
+type AuthRateLimiter struct {
+	mu          sync.Mutex
+	records     map[string]*authAttemptRecord
+	maxAttempts int
+	window      time.Duration
+}
+
+func NewAuthRateLimiter(maxAttempts int, window time.Duration) *AuthRateLimiter {
+	if maxAttempts <= 0 {
+		maxAttempts = authRateLimitMaxAttempts
+	}
+	if window <= 0 {
+		window = authRateLimitWindow
+	}
+	rl := &AuthRateLimiter{
+		records:     make(map[string]*authAttemptRecord),
+		maxAttempts: maxAttempts,
+		window:      window,
+	}
+	go func() {
+		ticker := time.NewTicker(10 * time.Minute)
+		defer ticker.Stop()
+		for range ticker.C {
+			rl.cleanup()
+		}
+	}()
+	return rl
+}
+
+func (rl *AuthRateLimiter) Allow(key string) (bool, int) {
+	if rl == nil {
+		return true, 0
+	}
+	now := time.Now()
+	cutoff := now.Add(-rl.window)
+
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
+
+	rec, ok := rl.records[key]
+	if !ok {
+		return true, 0
+	}
+	kept := rec.failures[:0]
+	for _, ts := range rec.failures {
+		if ts.After(cutoff) {
+			kept = append(kept, ts)
+		}
+	}
+	rec.failures = kept
+	if len(rec.failures) == 0 {
+		delete(rl.records, key)
+		return true, 0
+	}
+	if len(rec.failures) >= rl.maxAttempts {
+		retryAfter := int(rec.failures[0].Add(rl.window).Sub(now).Seconds())
+		if retryAfter < 1 {
+			retryAfter = 1
+		}
+		return false, retryAfter
+	}
+	return true, 0
+}
+
+func (rl *AuthRateLimiter) RecordFailure(key string) {
+	if rl == nil {
+		return
+	}
+	now := time.Now()
+	cutoff := now.Add(-rl.window)
+
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
+
+	rec, ok := rl.records[key]
+	if !ok {
+		rec = &authAttemptRecord{}
+		rl.records[key] = rec
+	}
+	kept := rec.failures[:0]
+	for _, ts := range rec.failures {
+		if ts.After(cutoff) {
+			kept = append(kept, ts)
+		}
+	}
+	rec.failures = append(kept, now)
+}
+
+func (rl *AuthRateLimiter) Reset(key string) {
+	if rl == nil {
+		return
+	}
+	rl.mu.Lock()
+	delete(rl.records, key)
+	rl.mu.Unlock()
+}
+
+func (rl *AuthRateLimiter) cleanup() {
+	cutoff := time.Now().Add(-rl.window)
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
+	for k, rec := range rl.records {
+		kept := rec.failures[:0]
+		for _, ts := range rec.failures {
+			if ts.After(cutoff) {
+				kept = append(kept, ts)
+			}
+		}
+		if len(kept) == 0 {
+			delete(rl.records, k)
+		} else {
+			rec.failures = kept
+		}
+	}
+}
+
+func (h *Handler) checkAuthRateLimit(w http.ResponseWriter, r *http.Request, scope string) (string, bool) {
+	key := scope + ":" + getClientIP(r)
+	if h.authLimiter == nil {
+		return key, true
+	}
+	allowed, retryAfter := h.authLimiter.Allow(key)
+	if !allowed {
+		w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{
+			"error": "too many failed authentication attempts; please try again later",
+		})
+		return key, false
+	}
+	return key, true
+}
 
 type Session struct {
 	ID            string    `json:"id"`
@@ -131,6 +281,11 @@ func (h *Handler) handleLoginAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	limitKey, allowed := h.checkAuthRateLimit(w, r, "login")
+	if !allowed {
+		return
+	}
+
 	var req loginRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json body"})
@@ -170,6 +325,7 @@ func (h *Handler) handleLoginAPI(w http.ResponseWriter, r *http.Request) {
 			client := ad.NewClient(adCfg)
 			adUser, authErr := client.AuthenticateUser(req.Username, req.Password)
 			if authErr != nil {
+				h.authLimiter.RecordFailure(limitKey)
 				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid active directory username or password"})
 				return
 			}
@@ -180,6 +336,7 @@ func (h *Handler) handleLoginAPI(w http.ResponseWriter, r *http.Request) {
 		} else {
 			// Local password check
 			if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(req.Password)); err != nil {
+				h.authLimiter.RecordFailure(limitKey)
 				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid username or password"})
 				return
 			}
@@ -202,11 +359,14 @@ func (h *Handler) handleLoginAPI(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if authenticatedUser == nil {
+			h.authLimiter.RecordFailure(limitKey)
 			h.recordAudit(r, "AUTH_LOGIN", "auth/login", "FAILED", map[string]interface{}{"username": req.Username, "reason": "invalid credentials"})
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid username or password"})
 			return
 		}
 	}
+
+	h.authLimiter.Reset(limitKey)
 
 	// Multi-Factor Authentication (MFA) Enforcement Check
 	if authenticatedUser.MFAEnabled {
@@ -232,6 +392,7 @@ func (h *Handler) handleLoginAPI(w http.ResponseWriter, r *http.Request) {
 		Expires:  time.Now().Add(SessionDuration),
 		MaxAge:   int(SessionDuration.Seconds()),
 		HttpOnly: true,
+		Secure:   isHTTPSRequest(r),
 		SameSite: http.SameSiteLaxMode,
 	})
 
@@ -262,6 +423,7 @@ func (h *Handler) handleLogoutAPI(w http.ResponseWriter, r *http.Request) {
 		Expires:  time.Unix(0, 0),
 		MaxAge:   -1,
 		HttpOnly: true,
+		Secure:   isHTTPSRequest(r),
 		SameSite: http.SameSiteLaxMode,
 	})
 

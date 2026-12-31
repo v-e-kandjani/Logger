@@ -93,6 +93,11 @@ func (h *Handler) handleLoginMFAAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	limitKey, allowed := h.checkAuthRateLimit(w, r, "mfa")
+	if !allowed {
+		return
+	}
+
 	var req struct {
 		MFATicket string `json:"mfa_ticket"`
 		Code      string `json:"code"`
@@ -137,9 +142,12 @@ func (h *Handler) handleLoginMFAAPI(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !valid {
+		h.authLimiter.RecordFailure(limitKey)
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid 6-digit authenticator code or recovery code"})
 		return
 	}
+
+	h.authLimiter.Reset(limitKey)
 
 	// Code is valid! Create authenticated session
 	token := h.sessions.Create(user)
@@ -152,6 +160,7 @@ func (h *Handler) handleLoginMFAAPI(w http.ResponseWriter, r *http.Request) {
 		Expires:  time.Now().Add(SessionDuration),
 		MaxAge:   int(SessionDuration.Seconds()),
 		HttpOnly: true,
+		Secure:   isHTTPSRequest(r),
 		SameSite: http.SameSiteLaxMode,
 	})
 

@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -200,9 +201,29 @@ func (a *Agent) executeTask(ctx context.Context, task models.EndpointTask) {
 	}
 }
 
+var safePatchIDRegex = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:+-]{0,127}$`)
+
+// ValidatePatchID ensures patch/package identifiers contain only safe package characters
+// and cannot inject shell metacharacters or CLI flags.
+func ValidatePatchID(patchID string) error {
+	trimmed := strings.TrimSpace(patchID)
+	if trimmed == "" {
+		return fmt.Errorf("patch_id is required")
+	}
+	if !safePatchIDRegex.MatchString(trimmed) {
+		return fmt.Errorf("invalid patch_id %q: only alphanumeric, '.', '_', ':', '+', '-' allowed", patchID)
+	}
+	return nil
+}
+
 func (a *Agent) executePatchInstall(ctx context.Context, patchID, customCmd string) (int, string, string, error) {
 	if customCmd != "" {
 		return runCommand(ctx, customCmd)
+	}
+
+	patchID = strings.TrimSpace(patchID)
+	if err := ValidatePatchID(patchID); err != nil {
+		return 1, "", err.Error(), err
 	}
 
 	switch runtime.GOOS {
@@ -285,17 +306,22 @@ func (a *Agent) executePatchInstall(ctx context.Context, patchID, customCmd stri
 
 	case "linux":
 		if _, err := exec.LookPath("apt-get"); err == nil {
-			cmdStr := fmt.Sprintf("export DEBIAN_FRONTEND=noninteractive && apt-get update && apt-get install -y --only-upgrade %s", patchID)
-			cmd := exec.CommandContext(ctx, "bash", "-c", cmdStr)
-			return runCmdWithOutput(cmd)
+			updateCmd := exec.CommandContext(ctx, "apt-get", "update")
+			updateCmd.Env = append(os.Environ(), "DEBIAN_FRONTEND=noninteractive")
+			if code, out, errOut, err := runCmdWithOutput(updateCmd); err != nil {
+				return code, out, errOut, err
+			}
+			installCmd := exec.CommandContext(ctx, "apt-get", "install", "-y", "--only-upgrade", "--", patchID)
+			installCmd.Env = append(os.Environ(), "DEBIAN_FRONTEND=noninteractive")
+			return runCmdWithOutput(installCmd)
 		} else if _, err := exec.LookPath("dnf"); err == nil {
-			cmd := exec.CommandContext(ctx, "dnf", "upgrade", "-y", patchID)
+			cmd := exec.CommandContext(ctx, "dnf", "upgrade", "-y", "--", patchID)
 			return runCmdWithOutput(cmd)
 		} else if _, err := exec.LookPath("yum"); err == nil {
-			cmd := exec.CommandContext(ctx, "yum", "update", "-y", patchID)
+			cmd := exec.CommandContext(ctx, "yum", "update", "-y", "--", patchID)
 			return runCmdWithOutput(cmd)
 		} else if _, err := exec.LookPath("zypper"); err == nil {
-			cmd := exec.CommandContext(ctx, "zypper", "update", "-y", patchID)
+			cmd := exec.CommandContext(ctx, "zypper", "update", "-y", "--", patchID)
 			return runCmdWithOutput(cmd)
 		}
 		return 1, "", "No supported Linux package manager found (apt-get, dnf, yum, zypper)", fmt.Errorf("unsupported package manager")
