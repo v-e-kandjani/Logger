@@ -264,6 +264,9 @@ curl -O -J "http://localhost:8080/api/v1/archives/download?id=<ARCHIVE_ID>&type=
 - 🌐 [**Network Architecture & Port Specifications**](docs/PORT_SPECIFICATIONS.md) — Complete port matrix, database loopback isolation (PostgreSQL 5432 & ClickHouse 8123/9000), edge proxy daemon WAN egress, and firewall setup.
 - 🚀 [**Upgrade & Zero-Data-Loss Maintenance Guide**](UPGRADE.md) — 1-click web upgrades, automated pre-upgrade database snapshots, and rollback instructions.
 
+- **v1.15.3** (Fix 1-Click Web UI Upgrade Go 1.26 Recompile Inside Docker):
+  - **Runtime Go 1.26 Toolchain & Vendor Sync (`Dockerfile`, `internal/api/upgrade.go`)**: Replaced Alpine 3.20's outdated `go1.22` runtime package with the exact Go 1.26 toolchain copied from the builder stage plus `/opt/syslog-platform/vendor/`, and updated `handleSystemUpdateApply` to build with `-mod=vendor` (with fallback). Eliminates `API endpoint not found` errors after using the in-app Web UI Upgrade button.
+
 - **v1.15.2** (Hardware-Free Portable Offline Licenses):
   - Removed Machine ID locking and UI fields from both **Offline License Studio** (`cmd/logseal-license-studio/ui.html`) and **LogSeal License & Modules** (`web/templates/index.html`, `web/static/js/license.js`, `internal/license/license.go`) so offline Ed25519 licenses remain portable across servers, containers, and disaster recovery migrations.
 

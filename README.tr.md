@@ -253,6 +253,9 @@ Valtrivo LogSeal platformunu en son sürüme güncellemek için iki yöntem mevc
 - 🌐 [**Ağ Mimarisi ve Port Gereksinimleri**](docs/PORT_SPECIFICATIONS.tr.md) — Tam port matrisi, veritabanı loopback izolasyonu (PostgreSQL 5432 & ClickHouse 8123/9000), edge proxy daemon WAN çıkışı ve firewall kurulumu.
 - 🚀 [**Yükseltme ve Sıfır Veri Kaybı Bakım Kılavuzu**](UPGRADE.md) — Tek tıkla web güncellemeleri, otomatik yükseltme öncesi veritabanı anlık görüntüleri ve geri alma yönergeleri.
 
+- **v1.15.3** (Docker İçinde Tek Tıkla Web Arayüzü Güncellemesi Go 1.26 Derleme Düzeltmesi):
+  - **Çalışma Zamanı Go 1.26 Araç Zinciri & Vendor Senkronizasyonu (`Dockerfile`, `internal/api/upgrade.go`)**: Alpine 3.20'nin eski `go1.22` paketi kaldırılarak derleyici aşamasındaki Go 1.26 ve `vendor/` klasörü konteyner içine eklendi; Web arayüzünden yapılan tek tıkla güncellemelerde Go arka ucunun eksiksiz derlenip yeniden başlaması sağlandı.
+
 - **v1.15.2** (Makine ID Kilitsiz Taşınabilir Offline Lisanslar):
   - Makine ID kilidi ve form alanları hem **Offline Lisans Stüdyosu** (`cmd/logseal-license-studio/ui.html`) hem de **LogSeal Lisans & Modüller** ekranından (`web/templates/index.html`, `web/static/js/license.js`, `internal/license/license.go`) kaldırıldı; böylece offline Ed25519 lisansları donanım bağımsız çalışır.
 

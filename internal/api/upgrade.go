@@ -537,34 +537,64 @@ func (h *Handler) handleSystemUpdateApply(w http.ResponseWriter, r *http.Request
 	_ = os.WriteFile("/opt/syslog-platform/config/.version_info", []byte(versionInfoContent), 0644)
 	_ = os.WriteFile("config/.version_info", []byte(versionInfoContent), 0644)
 
-	// 5. Download required Go libraries (go mod download) and recompile binary
+	// 5. Download required Go libraries (when vendor is absent) and recompile binary
 	if _, goErr := exec.LookPath("go"); goErr == nil {
-		sendProgress(82, "GO_MOD", "Downloading updated Go dependencies & libraries (go mod download)...", false, true, nil)
-		modCmd := exec.CommandContext(ctx, "go", "mod", "download")
-		if out, err := modCmd.CombinedOutput(); err != nil {
-			sendProgress(85, "GO_MOD_WARN", "go mod download notice: "+strings.TrimSpace(string(out)), false, true, nil)
+		useVendor := false
+		if _, vErr := os.Stat("vendor/modules.txt"); vErr == nil {
+			useVendor = true
+		}
+		if !useVendor {
+			sendProgress(82, "GO_MOD", "Downloading updated Go dependencies & libraries (go mod download)...", false, true, nil)
+			modCmd := exec.CommandContext(ctx, "go", "mod", "download")
+			if out, err := modCmd.CombinedOutput(); err != nil {
+				sendProgress(85, "GO_MOD_WARN", "go mod download notice: "+strings.TrimSpace(string(out)), false, true, nil)
+			} else {
+				sendProgress(85, "GO_MOD", "Go modules successfully downloaded and cached.", false, true, nil)
+			}
 		} else {
-			sendProgress(85, "GO_MOD", "Go modules successfully downloaded and cached.", false, true, nil)
+			sendProgress(85, "GO_MOD", "Using local vendor dependencies for offline-safe compilation.", false, true, nil)
 		}
 
 		sendProgress(88, "GO_BUILD", "Compiling updated Go platform engine binary (go build)...", false, true, nil)
 		binTargets := []string{
 			"/opt/syslog-platform/bin/syslog-platform",
 		}
-		if exe, err := os.Executable(); err == nil && exe != "" {
+		if exe, err := os.Executable(); err == nil && exe != "" && exe != "/opt/syslog-platform/bin/syslog-platform" {
 			binTargets = append(binTargets, exe)
 		}
 		builtAny := false
 		for _, binTgt := range binTargets {
 			tmpTgt := binTgt + ".new"
-			buildCmd := exec.CommandContext(ctx, "go", "build", "-trimpath",
+			args := []string{"build"}
+			if useVendor {
+				args = append(args, "-mod=vendor")
+			}
+			args = append(args, "-trimpath",
 				fmt.Sprintf("-ldflags=-s -w -X github.com/syslog-platform/logger/internal/version.CommitSHA=%s -X github.com/syslog-platform/logger/internal/version.Version=%s -X github.com/syslog-platform/logger/internal/version.BuildDate=%s",
 					shortSHA, version.Version, time.Now().Format("2006-01-02")),
 				"-o", tmpTgt, "./cmd/server/main.go")
+			buildCmd := exec.CommandContext(ctx, "go", args...)
 			if out, err := buildCmd.CombinedOutput(); err != nil {
-				_ = os.Remove(tmpTgt)
-				sendProgress(91, "GO_BUILD_WARN", "go build: "+strings.TrimSpace(string(out)), false, true, nil)
-			} else if rErr := os.Rename(tmpTgt, binTgt); rErr != nil {
+				// Retry once without -mod=vendor if go.mod added a new package not in vendor/
+				if useVendor {
+					_ = os.Remove(tmpTgt)
+					_ = exec.CommandContext(ctx, "go", "mod", "download").Run()
+					retryArgs := []string{"build", "-trimpath",
+						fmt.Sprintf("-ldflags=-s -w -X github.com/syslog-platform/logger/internal/version.CommitSHA=%s -X github.com/syslog-platform/logger/internal/version.Version=%s -X github.com/syslog-platform/logger/internal/version.BuildDate=%s",
+							shortSHA, version.Version, time.Now().Format("2006-01-02")),
+						"-o", tmpTgt, "./cmd/server/main.go"}
+					if out2, err2 := exec.CommandContext(ctx, "go", retryArgs...).CombinedOutput(); err2 != nil {
+						_ = os.Remove(tmpTgt)
+						sendProgress(91, "GO_BUILD_WARN", "go build: "+strings.TrimSpace(string(out2)), false, true, nil)
+						continue
+					}
+				} else {
+					_ = os.Remove(tmpTgt)
+					sendProgress(91, "GO_BUILD_WARN", "go build: "+strings.TrimSpace(string(out)), false, true, nil)
+					continue
+				}
+			}
+			if rErr := os.Rename(tmpTgt, binTgt); rErr != nil {
 				_ = os.Remove(tmpTgt)
 				sendProgress(91, "GO_BUILD_WARN", "atomic swap failed: "+rErr.Error(), false, true, nil)
 			} else {

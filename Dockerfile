@@ -50,12 +50,17 @@ FROM alpine:3.20
 
 WORKDIR /opt/syslog-platform
 
-# Install runtime utilities, OpenJDK 17 for TÜBİTAK KamuSM, and git + go toolchain for dynamic updates
-RUN apk add --no-cache ca-certificates tzdata curl bash openjdk17-jre git go
+# Install runtime utilities, OpenJDK 17 for TÜBİTAK KamuSM, and git (Go 1.26 toolchain copied from builder stage below)
+RUN apk add --no-cache ca-certificates tzdata curl bash openjdk17-jre git
+
+# Copy matching Go 1.26 toolchain from builder stage so in-place Web UI upgrades compile cleanly
+COPY --from=builder /usr/local/go /usr/local/go
 
 # Set environment for Go compilation
 ENV CGO_ENABLED=0
 ENV GOPATH=/root/go
+ENV PATH="/usr/local/go/bin:${PATH}"
+ENV GOTOOLCHAIN=local
 
 # Create production directory layout
 RUN mkdir -p /opt/syslog-platform/bin \
@@ -77,8 +82,9 @@ COPY --from=builder /app/bin/syslog-platform /opt/syslog-platform/bin/syslog-pla
 COPY --from=builder /app/bin/logseal-proxy /opt/syslog-platform/bin/logseal-proxy
 COPY --from=builder /app/bin/logseal-keygen /opt/syslog-platform/bin/logseal-keygen
 
-# Copy Go module descriptors and source tree to allow in-place go mod download and recompile
+# Copy Go module descriptors, vendored deps, and source tree to allow instant in-place recompile
 COPY go.mod go.sum /opt/syslog-platform/
+COPY vendor/ /opt/syslog-platform/vendor/
 COPY cmd/ /opt/syslog-platform/cmd/
 COPY internal/ /opt/syslog-platform/internal/
 COPY migrations/ /opt/syslog-platform/migrations/
