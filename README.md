@@ -264,6 +264,9 @@ curl -O -J "http://localhost:8080/api/v1/archives/download?id=<ARCHIVE_ID>&type=
 - 🌐 [**Network Architecture & Port Specifications**](docs/PORT_SPECIFICATIONS.md) — Complete port matrix, database loopback isolation (PostgreSQL 5432 & ClickHouse 8123/9000), edge proxy daemon WAN egress, and firewall setup.
 - 🚀 [**Upgrade & Zero-Data-Loss Maintenance Guide**](UPGRADE.md) — 1-click web upgrades, automated pre-upgrade database snapshots, and rollback instructions.
 
+- **v1.15.5** (Corporate / Firewall Custom CA Certificate Support in Docker Builds):
+  - Added automatic import of PEM-encoded corporate/firewall Root CA certificates (`config/certs/*.crt`, `*.cer`, `*.pem` — e.g., FortiGate Deep SSL Inspection CA) into `/etc/ssl/certs/ca-certificates.crt` before `apk add` and into the container trust store via `update-ca-certificates`. Local cert files are gitignored via `.gitignore`.
+
 - **v1.15.4** (Docker Build Resilience Behind SSL-Inspection Firewalls & Clock Skew):
   - Updated `Dockerfile` `apk add` step to automatically fall back to Alpine's RSA-signature-verified HTTP mirror when HTTPS certificate verification fails (e.g., corporate SSL inspection or drifted host clock), then restore HTTPS repositories.
 

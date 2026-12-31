@@ -253,6 +253,9 @@ Valtrivo LogSeal platformunu en son sürüme güncellemek için iki yöntem mevc
 - 🌐 [**Ağ Mimarisi ve Port Gereksinimleri**](docs/PORT_SPECIFICATIONS.tr.md) — Tam port matrisi, veritabanı loopback izolasyonu (PostgreSQL 5432 & ClickHouse 8123/9000), edge proxy daemon WAN çıkışı ve firewall kurulumu.
 - 🚀 [**Yükseltme ve Sıfır Veri Kaybı Bakım Kılavuzu**](UPGRADE.md) — Tek tıkla web güncellemeleri, otomatik yükseltme öncesi veritabanı anlık görüntüleri ve geri alma yönergeleri.
 
+- **v1.15.5** (Docker Derlemelerinde Kurumsal / Güvenlik Duvarı Özel CA Sertifika Desteği):
+  - `config/certs/` klasörüne yerleştirilen PEM formatındaki kurumsal/güvenlik duvarı kök CA sertifikalarının (`*.crt`, `*.cer`, `*.pem` — örn. FortiGate Deep SSL Inspection CA) `apk add` öncesinde ve `update-ca-certificates` ile konteyner güven deposuna otomatik olarak eklenmesi sağlandı. Yerel sertifika dosyaları `.gitignore` ile sürüm kontrolü dışında tutulur.
+
 - **v1.15.4** (SSL İncelemeli Güvenlik Duvarı & Saat Kayması için Docker Derleme Dayanıklılığı):
   - `Dockerfile` içindeki `apk add` adımına, HTTPS sertifika doğrulaması başarısız olduğunda (kurumsal SSL inceleme veya saat kayması) Alpine'ın yerleşik RSA paket imzalarıyla doğrulanan HTTP yansısına otomatik geçiş ve ardından HTTPS'ye dönüş eklendi.
 

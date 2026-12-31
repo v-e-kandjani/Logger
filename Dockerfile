@@ -50,13 +50,25 @@ FROM alpine:3.20
 
 WORKDIR /opt/syslog-platform
 
+# Optional corporate / firewall CA certificates (e.g., FortiGate Deep SSL Inspection CA).
+# Place PEM-encoded *.crt / *.cer / *.pem files in config/certs/ before building.
+COPY config/certs/ /usr/local/share/ca-certificates/
+RUN for f in /usr/local/share/ca-certificates/*.cer /usr/local/share/ca-certificates/*.pem; do \
+        [ -f "$f" ] && mv "$f" "${f%.*}.crt"; \
+    done; \
+    for f in /usr/local/share/ca-certificates/*.crt; do \
+        [ -f "$f" ] && { echo ""; cat "$f"; echo ""; } >> /etc/ssl/certs/ca-certificates.crt; \
+    done; \
+    true
+
 # Install runtime utilities, OpenJDK 17 for TÜBİTAK KamuSM, and git (Go 1.26 toolchain copied from builder stage below).
 # Falls back to HTTP transport (packages are still cryptographically verified by Alpine's built-in /etc/apk/keys/ signatures)
-# if the host sits behind a corporate SSL-inspection firewall or has clock skew.
-RUN apk add --no-cache ca-certificates tzdata curl bash openjdk17-jre git || \
-    (sed -i 's|https://|http://|g' /etc/apk/repositories && \
-     apk add --no-cache ca-certificates tzdata curl bash openjdk17-jre git && \
-     sed -i 's|http://|https://|g' /etc/apk/repositories)
+# if the host sits behind a corporate SSL-inspection firewall or has clock skew without a custom CA installed.
+RUN (apk add --no-cache ca-certificates tzdata curl bash openjdk17-jre git || \
+     (sed -i 's|https://|http://|g' /etc/apk/repositories && \
+      apk add --no-cache ca-certificates tzdata curl bash openjdk17-jre git && \
+      sed -i 's|http://|https://|g' /etc/apk/repositories)) && \
+    update-ca-certificates
 
 # Copy matching Go 1.26 toolchain from builder stage so in-place Web UI upgrades compile cleanly
 COPY --from=builder /usr/local/go /usr/local/go

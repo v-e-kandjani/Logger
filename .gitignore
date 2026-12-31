@@ -24,6 +24,9 @@ config/.install_id
 config/license.lic
 config/license_public.key
 config/deployment.json
+config/certs/*.crt
+config/certs/*.cer
+config/certs/*.pem
 license-keys/
 vendor_private.key
 *.private.key
