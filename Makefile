@@ -2,6 +2,12 @@
 build:
 	go build -o bin/syslog-platform cmd/server/main.go
 	go build -o bin/syslog-loadtest scripts/loadtest.go
+	go build -o bin/logseal-keygen cmd/logseal-keygen/main.go
+	go build -o bin/logseal-license-studio ./cmd/logseal-license-studio
+
+# Launch standalone Offline License Studio (air-gapped visual license maker on http://127.0.0.1:8099)
+license-studio:
+	go run ./cmd/logseal-license-studio
 
 build-linux:
 	CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o bin/syslog-platform-linux cmd/server/main.go

@@ -1,0 +1,845 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Valtrivo LogSeal — Offline License Studio</title>
+    <style>
+        :root {
+            --bg: #070b14;
+            --surface: #0f172a;
+            --surface-2: #152038;
+            --border: #1e293b;
+            --text: #e2e8f0;
+            --muted: #94a3b8;
+            --primary: #3b82f6;
+            --primary-hover: #2563eb;
+            --accent: #38bdf8;
+            --success: #10b981;
+            --warning: #f59e0b;
+            --danger: #ef4444;
+            --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+            line-height: 1.5;
+        }
+        .topbar {
+            background: var(--surface);
+            border-bottom: 1px solid var(--border);
+            padding: 14px 24px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 12px;
+            position: sticky;
+            top: 0;
+            z-index: 10;
+        }
+        .brand h1 { margin: 0; font-size: 1.08rem; font-weight: 700; letter-spacing: -0.01em; }
+        .brand p { margin: 2px 0 0 0; font-size: 12px; color: var(--muted); }
+        .top-controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+        .container { max-width: 1260px; margin: 0 auto; padding: 22px 24px 48px; }
+        .tabs { display: flex; gap: 8px; margin-bottom: 20px; border-bottom: 1px solid var(--border); padding-bottom: 12px; flex-wrap: wrap; }
+        .tab-btn {
+            background: transparent;
+            color: var(--muted);
+            border: 1px solid var(--border);
+            border-radius: 7px;
+            padding: 8px 16px;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+        .tab-btn.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+        .tab-btn:hover:not(.active) { color: var(--text); border-color: #334155; }
+        .panel {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 18px 20px;
+            margin-bottom: 18px;
+        }
+        .panel h2 { margin: 0 0 4px 0; font-size: 15px; font-weight: 700; }
+        .panel .sub { margin: 0 0 14px 0; font-size: 12px; color: var(--muted); }
+        .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 18px; }
+        .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+        label.field-lbl { display: block; font-size: 12px; font-weight: 600; color: var(--text); margin-bottom: 5px; }
+        input[type="text"], input[type="number"], input[type="date"], select, textarea {
+            width: 100%;
+            background: #090f1d;
+            border: 1px solid #283548;
+            color: var(--text);
+            border-radius: 7px;
+            padding: 8px 11px;
+            font-size: 13px;
+            outline: none;
+        }
+        input:focus, select:focus, textarea:focus { border-color: var(--accent); }
+        .mono { font-family: var(--mono); }
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            padding: 8px 14px;
+            border-radius: 7px;
+            font-size: 12.5px;
+            font-weight: 600;
+            cursor: pointer;
+            border: 1px solid var(--border);
+            background: var(--surface-2);
+            color: var(--text);
+            transition: all 0.15s ease;
+        }
+        .btn:hover { border-color: #475569; }
+        .btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+        .btn-primary:hover { background: var(--primary-hover); }
+        .btn-success { background: var(--success); border-color: var(--success); color: #04130d; }
+        .btn-danger { background: rgba(239,68,68,0.14); border-color: rgba(239,68,68,0.4); color: #f87171; }
+        .btn-sm { padding: 5px 10px; font-size: 11.5px; }
+        .badge {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 999px;
+            font-size: 11px;
+            font-weight: 600;
+        }
+        .badge-ok { background: rgba(16,185,129,0.16); color: #34d399; border: 1px solid rgba(16,185,129,0.35); }
+        .badge-warn { background: rgba(245,158,11,0.16); color: #fbbf24; border: 1px solid rgba(245,158,11,0.35); }
+        .badge-err { background: rgba(239,68,68,0.16); color: #f87171; border: 1px solid rgba(239,68,68,0.35); }
+        .badge-info { background: rgba(56,189,248,0.16); color: #38bdf8; border: 1px solid rgba(56,189,248,0.35); }
+        .module-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 10px; }
+        .module-card {
+            display: flex;
+            align-items: flex-start;
+            gap: 10px;
+            padding: 12px 13px;
+            border-radius: 8px;
+            background: #0a1120;
+            border: 1px solid var(--border);
+            cursor: pointer;
+            transition: border-color 0.15s ease, background 0.15s ease;
+            user-select: none;
+        }
+        .module-card.selected { border-color: rgba(56,189,248,0.65); background: rgba(56,189,248,0.07); }
+        .module-card.disabled { opacity: 0.45; cursor: not-allowed; }
+        .module-card input { margin-top: 3px; width: 15px; height: 15px; accent-color: var(--primary); flex-shrink: 0; }
+        .module-name { font-size: 13px; font-weight: 600; color: var(--text); }
+        .module-desc { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+        .module-id { font-size: 10.5px; font-family: var(--mono); color: var(--accent); margin-top: 4px; }
+        .preset-bar { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+        .keybar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 10px;
+            padding: 12px 16px;
+            border-radius: 9px;
+            background: rgba(15, 23, 42, 0.8);
+            border: 1px solid var(--border);
+            margin-bottom: 18px;
+        }
+        .output-box {
+            background: #050912;
+            border: 1px solid #1e293b;
+            border-radius: 8px;
+            padding: 12px;
+            font-family: var(--mono);
+            font-size: 11.5px;
+            color: #34d399;
+            white-space: pre-wrap;
+            word-break: break-all;
+            margin-top: 10px;
+        }
+        table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+        th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+        th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+        .toast {
+            position: fixed;
+            right: 20px;
+            bottom: 20px;
+            background: #0f172a;
+            border: 1px solid #38bdf8;
+            color: var(--text);
+            padding: 10px 16px;
+            border-radius: 8px;
+            font-size: 13px;
+            box-shadow: 0 8px 30px rgba(0,0,0,0.45);
+            display: none;
+            z-index: 99;
+        }
+        .tab-pane { display: none; }
+        .tab-pane.active { display: block; }
+    </style>
+</head>
+<body>
+    <header class="topbar">
+        <div class="brand">
+            <h1 data-i18n="app_title">Valtrivo LogSeal — Offline License Studio</h1>
+            <p data-i18n="app_sub">Air-Gapped Ed25519 Modular License Generator &amp; Verifier</p>
+        </div>
+        <div class="top-controls">
+            <span id="key-status-badge" class="badge badge-warn">Checking keys...</span>
+            <button class="btn btn-sm" id="btn-lang-tr" onclick="setLang('tr')">TR</button>
+            <button class="btn btn-sm btn-primary" id="btn-lang-en" onclick="setLang('en')">EN</button>
+        </div>
+    </header>
+
+    <main class="container">
+        <!-- Vendor Keypair Status Bar -->
+        <div class="keybar">
+            <div style="min-width: 260px; flex: 1;">
+                <div style="font-size: 12px; font-weight: 600;" data-i18n="vendor_key_lbl">Vendor Ed25519 Signing Keypair (Local Offline Storage)</div>
+                <div style="font-size: 11px; color: var(--muted); margin-top: 2px;">
+                    <span data-i18n="pub_key_lbl">Public Verification Key (paste into LogSeal):</span>
+                    <code id="studio-pubkey" class="mono" style="color: var(--accent); word-break: break-all;">-</code>
+                </div>
+                <div style="font-size: 10.5px; color: var(--muted); margin-top: 2px;">
+                    <span data-i18n="keys_dir_lbl">Keys Directory:</span> <span id="studio-keys-dir" class="mono">-</span>
+                </div>
+            </div>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                <button class="btn btn-sm" onclick="copyPubKey()" data-i18n="btn_copy_pub">Copy Public Key</button>
+                <button class="btn btn-sm btn-primary" id="btn-init-keys" onclick="initKeypair(false)" data-i18n="btn_gen_keys">Generate Keypair</button>
+                <button class="btn btn-sm btn-danger" id="btn-rotate-keys" style="display: none;" onclick="initKeypair(true)" data-i18n="btn_rotate_keys">Rotate Keypair</button>
+            </div>
+        </div>
+
+        <!-- Tabs -->
+        <div class="tabs">
+            <button class="tab-btn active" data-tab="create" onclick="switchTab('create')" data-i18n="tab_create">Create License</button>
+            <button class="tab-btn" data-tab="verify" onclick="switchTab('verify')" data-i18n="tab_verify">Verify / Inspect License</button>
+            <button class="tab-btn" data-tab="ledger" onclick="switchTab('ledger')" data-i18n="tab_ledger">Issued Licenses Ledger</button>
+        </div>
+
+        <!-- TAB 1: CREATE LICENSE -->
+        <section id="pane-create" class="tab-pane active">
+            <!-- Optional .req import -->
+            <div class="panel" style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 14px 18px;">
+                <div>
+                    <h2 style="font-size: 13.5px;" data-i18n="req_import_title">Import Customer Offline Request (.req)</h2>
+                    <div style="font-size: 11.5px; color: var(--muted);" data-i18n="req_import_sub">Optional: upload a logseal-license-request.req exported from the customer's LogSeal UI to auto-fill Machine ID, mode, and modules.</div>
+                </div>
+                <input type="file" id="req-file-input" accept=".req,.json" onchange="importRequestFile(this)" style="width: auto; font-size: 12px;">
+            </div>
+
+            <!-- Step 1: Deployment Mode & Customer Details -->
+            <div class="panel">
+                <h2 data-i18n="sec_customer_title">Customer, Deployment Mode &amp; Quotas</h2>
+                <p class="sub" data-i18n="sec_customer_sub">Choose whether this license activates an MSSP Multi-Tenant platform or a dedicated Single-Customer installation for a specific sub-company.</p>
+                <div class="form-grid">
+                    <div>
+                        <label class="field-lbl" data-i18n="lbl_mode">Deployment Mode</label>
+                        <select id="f-mode" onchange="onModeChange()">
+                            <option value="mssp" data-i18n="opt_mssp">MSSP (Multi-Tenant Platform)</option>
+                            <option value="single" data-i18n="opt_single">Single Customer (Specific Sub-Company)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="field-lbl" data-i18n="lbl_customer">Customer / Organization Name *</label>
+                        <input type="text" id="f-customer" placeholder="Acme Holding">
+                    </div>
+                    <div id="f-subcompany-wrap">
+                        <label class="field-lbl" data-i18n="lbl_subcompany">Sub-Company / Subsidiary</label>
+                        <input type="text" id="f-subcompany" placeholder="Acme Logistics Ltd">
+                    </div>
+                    <div>
+                        <label class="field-lbl" data-i18n="lbl_machine">Machine Fingerprint (Machine ID)</label>
+                        <input type="text" id="f-machine" class="mono" value="*" placeholder="* (Portable) or ABCD1234-...">
+                    </div>
+                    <div>
+                        <label class="field-lbl" data-i18n="lbl_validity">Validity Duration</label>
+                        <select id="f-validity" onchange="onValidityChange()">
+                            <option value="30" data-i18n="opt_30d">30 Days (Trial / POC)</option>
+                            <option value="90" data-i18n="opt_90d">90 Days (Quarterly)</option>
+                            <option value="365" selected data-i18n="opt_1y">1 Year (365 Days)</option>
+                            <option value="730" data-i18n="opt_2y">2 Years (730 Days)</option>
+                            <option value="1095" data-i18n="opt_3y">3 Years (1095 Days)</option>
+                            <option value="0" data-i18n="opt_perp">Perpetual (No Expiry)</option>
+                            <option value="custom" data-i18n="opt_custom_date">Custom Expiration Date</option>
+                        </select>
+                    </div>
+                    <div id="f-custom-date-wrap" style="display: none;">
+                        <label class="field-lbl" data-i18n="lbl_exp_date">Expiration Date</label>
+                        <input type="date" id="f-exp-date">
+                    </div>
+                    <div id="f-max-tenants-wrap">
+                        <label class="field-lbl" data-i18n="lbl_max_tenants">Max Sub-Tenants (0 = Unlimited)</label>
+                        <input type="number" id="f-max-tenants" value="0" min="0">
+                    </div>
+                    <div>
+                        <label class="field-lbl" data-i18n="lbl_max_agents">Max Endpoint Agents (0 = Unlimited)</label>
+                        <input type="number" id="f-max-agents" value="0" min="0">
+                    </div>
+                    <div>
+                        <label class="field-lbl" data-i18n="lbl_max_eps">Max EPS (0 = Unlimited)</label>
+                        <input type="number" id="f-max-eps" value="0" min="0">
+                    </div>
+                    <div>
+                        <label class="field-lbl" data-i18n="lbl_lic_id">License ID (Optional Auto)</label>
+                        <input type="text" id="f-lic-id" class="mono" placeholder="Auto: LS-YYYYMMDD-HHMMSS">
+                    </div>
+                    <div>
+                        <label class="field-lbl" data-i18n="lbl_notes">Internal Notes</label>
+                        <input type="text" id="f-notes" placeholder="Contract #2026-04">
+                    </div>
+                </div>
+            </div>
+
+            <!-- Step 2: Interactive Module Chooser -->
+            <div class="panel">
+                <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 10px; margin-bottom: 10px;">
+                    <div>
+                        <h2 data-i18n="sec_modules_title">Select Licensed Modules &amp; Tools</h2>
+                        <p class="sub" style="margin-bottom: 0;" data-i18n="sec_modules_sub">Click any tool card to include or exclude it from the signed offline license.</p>
+                    </div>
+                    <span id="selected-modules-count" class="badge badge-info">0 selected</span>
+                </div>
+
+                <div class="preset-bar">
+                    <button class="btn btn-sm" onclick="applyPreset('all')" data-i18n="preset_all">Select All</button>
+                    <button class="btn btn-sm" onclick="applyPreset('5651')" data-i18n="preset_5651">Core + 5651 Only</button>
+                    <button class="btn btn-sm" onclick="applyPreset('soc')" data-i18n="preset_soc">SIEM &amp; SOC Bundle</button>
+                    <button class="btn btn-sm" onclick="applyPreset('endpoint_pam')" data-i18n="preset_ep_pam">Endpoint + Light PAM</button>
+                    <button class="btn btn-sm" onclick="applyPreset('minimal')" data-i18n="preset_min">Core Only</button>
+                </div>
+
+                <div id="module-picker-grid" class="module-grid"></div>
+            </div>
+
+            <!-- Generate & Output -->
+            <div class="panel">
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+                    <div>
+                        <h2 data-i18n="sec_sign_title">Generate &amp; Sign Offline License</h2>
+                        <p class="sub" style="margin-bottom: 0;" data-i18n="sec_sign_sub">Signs the selected modules and quotas locally using your Ed25519 private key.</p>
+                    </div>
+                    <button class="btn btn-primary" id="btn-sign" onclick="signLicense()" style="padding: 10px 22px; font-size: 13.5px;" data-i18n="btn_sign">Generate &amp; Sign Offline License</button>
+                </div>
+
+                <div id="signed-output-wrap" style="display: none; margin-top: 16px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+                        <span class="badge badge-ok" id="signed-filename-badge">license.lic</span>
+                        <div style="display: flex; gap: 8px;">
+                            <button class="btn btn-sm" onclick="copySignedOutput()" data-i18n="btn_copy_lic">Copy License Key</button>
+                            <button class="btn btn-sm btn-success" onclick="downloadSignedOutput()" data-i18n="btn_dl_lic">Download .lic File</button>
+                        </div>
+                    </div>
+                    <div id="signed-output-box" class="output-box"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 2: VERIFY / INSPECT -->
+        <section id="pane-verify" class="tab-pane">
+            <div class="panel">
+                <h2 data-i18n="verify_title">Verify &amp; Inspect Offline License</h2>
+                <p class="sub" data-i18n="verify_sub">Upload or paste any LOGSEAL-V1 license key to verify its cryptographic signature, machine binding, expiration, and licensed modules.</p>
+                <div style="margin-bottom: 10px;">
+                    <input type="file" accept=".lic,.txt" onchange="loadVerifyFile(this)" style="width: auto; font-size: 12px;">
+                </div>
+                <textarea id="v-key" rows="5" class="mono" placeholder="-----BEGIN LOGSEAL LICENSE-----&#10;LOGSEAL-V1...&#10;-----END LOGSEAL LICENSE-----"></textarea>
+                <div class="form-grid" style="margin-top: 12px;">
+                    <div>
+                        <label class="field-lbl" data-i18n="v_lbl_machine">Check Machine ID (Optional)</label>
+                        <input type="text" id="v-machine" class="mono" placeholder="Leave blank to skip host check">
+                    </div>
+                    <div>
+                        <label class="field-lbl" data-i18n="v_lbl_pub">Custom Public Key Hex (Optional)</label>
+                        <input type="text" id="v-pub" class="mono" placeholder="Defaults to studio public key">
+                    </div>
+                </div>
+                <div style="margin-top: 12px;">
+                    <button class="btn btn-primary" onclick="verifyLicense()" data-i18n="btn_verify">Verify Signature &amp; Decode</button>
+                </div>
+                <div id="verify-result" style="display: none; margin-top: 14px;"></div>
+            </div>
+        </section>
+
+        <!-- TAB 3: ISSUED LEDGER -->
+        <section id="pane-ledger" class="tab-pane">
+            <div class="panel">
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px;">
+                    <div>
+                        <h2 data-i18n="ledger_title">Issued Offline Licenses Ledger</h2>
+                        <p class="sub" style="margin-bottom: 0;" data-i18n="ledger_sub">Local history stored in license-keys/issued_licenses.json on your workstation.</p>
+                    </div>
+                    <input type="text" id="ledger-search" style="width: 240px;" placeholder="Search customer, ID, mode..." oninput="renderLedger()">
+                </div>
+                <div style="overflow-x: auto;">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th data-i18n="th_id">License ID</th>
+                                <th data-i18n="th_customer">Customer / Sub-Company</th>
+                                <th data-i18n="th_mode">Mode</th>
+                                <th data-i18n="th_modules">Modules</th>
+                                <th data-i18n="th_expiry">Expires</th>
+                                <th style="text-align: right;" data-i18n="th_actions">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="ledger-tbody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <div id="toast" class="toast"></div>
+
+    <script>
+        const i18n = {
+            en: {
+                app_title: "Valtrivo LogSeal — Offline License Studio",
+                app_sub: "Air-Gapped Ed25519 Modular License Generator & Verifier",
+                vendor_key_lbl: "Vendor Ed25519 Signing Keypair (Local Offline Storage)",
+                pub_key_lbl: "Public Verification Key (paste into LogSeal):",
+                keys_dir_lbl: "Keys Directory:",
+                btn_copy_pub: "Copy Public Key",
+                btn_gen_keys: "Generate Keypair",
+                btn_rotate_keys: "Rotate Keypair",
+                tab_create: "Create License",
+                tab_verify: "Verify / Inspect License",
+                tab_ledger: "Issued Licenses Ledger",
+                req_import_title: "Import Customer Offline Request (.req)",
+                req_import_sub: "Optional: upload a logseal-license-request.req exported from the customer's LogSeal UI to auto-fill Machine ID, mode, and modules.",
+                sec_customer_title: "Customer, Deployment Mode & Quotas",
+                sec_customer_sub: "Choose whether this license activates an MSSP Multi-Tenant platform or a dedicated Single-Customer installation for a specific sub-company.",
+                lbl_mode: "Deployment Mode",
+                opt_mssp: "MSSP (Multi-Tenant Platform)",
+                opt_single: "Single Customer (Specific Sub-Company)",
+                lbl_customer: "Customer / Organization Name *",
+                lbl_subcompany: "Sub-Company / Subsidiary",
+                lbl_machine: "Machine Fingerprint (Machine ID)",
+                lbl_validity: "Validity Duration",
+                opt_30d: "30 Days (Trial / POC)",
+                opt_90d: "90 Days (Quarterly)",
+                opt_1y: "1 Year (365 Days)",
+                opt_2y: "2 Years (730 Days)",
+                opt_3y: "3 Years (1095 Days)",
+                opt_perp: "Perpetual (No Expiry)",
+                opt_custom_date: "Custom Expiration Date",
+                lbl_exp_date: "Expiration Date",
+                lbl_max_tenants: "Max Sub-Tenants (0 = Unlimited)",
+                lbl_max_agents: "Max Endpoint Agents (0 = Unlimited)",
+                lbl_max_eps: "Max EPS (0 = Unlimited)",
+                lbl_lic_id: "License ID (Optional Auto)",
+                lbl_notes: "Internal Notes",
+                sec_modules_title: "Select Licensed Modules & Tools",
+                sec_modules_sub: "Click any tool card to include or exclude it from the signed offline license.",
+                preset_all: "Select All",
+                preset_5651: "Core + 5651 Only",
+                preset_soc: "SIEM & SOC Bundle",
+                preset_ep_pam: "Endpoint + Light PAM",
+                preset_min: "Core Only",
+                sec_sign_title: "Generate & Sign Offline License",
+                sec_sign_sub: "Signs the selected modules and quotas locally using your Ed25519 private key.",
+                btn_sign: "Generate & Sign Offline License",
+                btn_copy_lic: "Copy License Key",
+                btn_dl_lic: "Download .lic File",
+                verify_title: "Verify & Inspect Offline License",
+                verify_sub: "Upload or paste any LOGSEAL-V1 license key to verify its cryptographic signature, machine binding, expiration, and licensed modules.",
+                v_lbl_machine: "Check Machine ID (Optional)",
+                v_lbl_pub: "Custom Public Key Hex (Optional)",
+                btn_verify: "Verify Signature & Decode",
+                ledger_title: "Issued Offline Licenses Ledger",
+                ledger_sub: "Local history stored in license-keys/issued_licenses.json on your workstation.",
+                th_id: "License ID",
+                th_customer: "Customer / Sub-Company",
+                th_mode: "Mode",
+                th_modules: "Modules",
+                th_expiry: "Expires",
+                th_actions: "Actions"
+            },
+            tr: {
+                app_title: "Valtrivo LogSeal — Offline Lisans Stüdyosu",
+                app_sub: "Air-Gapped Ed25519 Modüler Lisans Üretici ve Doğrulayıcı",
+                vendor_key_lbl: "Üretici Ed25519 İmzalama Anahtar Çifti (Yerel Offline Depo)",
+                pub_key_lbl: "Doğrulama Açık Anahtarı (LogSeal arayüzüne yapıştırın):",
+                keys_dir_lbl: "Anahtar Dizini:",
+                btn_copy_pub: "Açık Anahtarı Kopyala",
+                btn_gen_keys: "Anahtar Çifti Üret",
+                btn_rotate_keys: "Anahtarı Yenile",
+                tab_create: "Lisans Oluştur",
+                tab_verify: "Lisans Doğrula / İncele",
+                tab_ledger: "Üretilen Lisans Kayıtları",
+                req_import_title: "Müşteri Offline İstek Dosyasını İçe Aktar (.req)",
+                req_import_sub: "Opsiyonel: Müşterinin LogSeal ekranından indirdiği .req dosyasını yükleyerek Makine ID, mod ve modülleri otomatik doldurun.",
+                sec_customer_title: "Müşteri, Dağıtım Modu ve Kotalar",
+                sec_customer_sub: "Lisansın MSSP Çoklu Kiracı platformu mu yoksa belirli bir alt şirkete özel Tek Müşteri kurulumu mu olacağını seçin.",
+                lbl_mode: "Dağıtım Modu",
+                opt_mssp: "MSSP (Çoklu Kiracı Platformu)",
+                opt_single: "Tek Müşteri (Belirli Alt Şirket)",
+                lbl_customer: "Müşteri / Kuruluş Adı *",
+                lbl_subcompany: "Alt Şirket / Bağlı Kuruluş",
+                lbl_machine: "Makine Parmak İzi (Machine ID)",
+                lbl_validity: "Geçerlilik Süresi",
+                opt_30d: "30 Gün (Deneme / POC)",
+                opt_90d: "90 Gün (3 Aylık)",
+                opt_1y: "1 Yıl (365 Gün)",
+                opt_2y: "2 Yıl (730 Gün)",
+                opt_3y: "3 Yıl (1095 Gün)",
+                opt_perp: "Süresiz (Kalıcı)",
+                opt_custom_date: "Özel Bitiş Tarihi",
+                lbl_exp_date: "Bitiş Tarihi",
+                lbl_max_tenants: "Maks. Alt Kiracı (0 = Sınırsız)",
+                lbl_max_agents: "Maks. Uç Nokta Ajanı (0 = Sınırsız)",
+                lbl_max_eps: "Maks. EPS (0 = Sınırsız)",
+                lbl_lic_id: "Lisans ID (Opsiyonel Otomatik)",
+                lbl_notes: "Dahili Notlar",
+                sec_modules_title: "Lisanslanacak Modül ve Araçları Seçin",
+                sec_modules_sub: "İmzalı offline lisansa eklemek veya çıkarmak için modül kartlarına tıklayın.",
+                preset_all: "Tümünü Seç",
+                preset_5651: "Sadece Temel + 5651",
+                preset_soc: "SIEM & SOC Paketi",
+                preset_ep_pam: "Uç Nokta + Light PAM",
+                preset_min: "Sadece Temel",
+                sec_sign_title: "Offline Lisansı Üret ve İmzala",
+                sec_sign_sub: "Seçilen modülleri ve kotaları yerel Ed25519 gizli anahtarınızla imzalar.",
+                btn_sign: "Offline Lisansı Üret ve İmzala",
+                btn_copy_lic: "Lisansı Kopyala",
+                btn_dl_lic: ".lic Dosyası İndir",
+                verify_title: "Offline Lisansı Doğrula ve İncele",
+                verify_sub: "Herhangi bir LOGSEAL-V1 lisansının kriptografik imzasını, makine kilidini, süresini ve aktif modüllerini kontrol edin.",
+                v_lbl_machine: "Makine ID Kontrolü (Opsiyonel)",
+                v_lbl_pub: "Özel Açık Anahtar Hex (Opsiyonel)",
+                btn_verify: "İmzayı Doğrula ve Çöz",
+                ledger_title: "Üretilen Offline Lisans Kayıtları",
+                ledger_sub: "İş istasyonunuzdaki license-keys/issued_licenses.json dosyasında tutulan geçmiş.",
+                th_id: "Lisans ID",
+                th_customer: "Müşteri / Alt Şirket",
+                th_mode: "Mod",
+                th_modules: "Modüller",
+                th_expiry: "Bitiş",
+                th_actions: "İşlem"
+            }
+        };
+
+        let lang = localStorage.getItem('studio_lang') || 'en';
+        let studioState = { catalog: [], issued: [], has_private_key: false, public_key_hex: '' };
+        let selectedMods = new Set(['core_syslog', 'compliance_5651', 'siem_soc', 'endpoint_edr', 'endpoint_fim_dlp', 'remote_pam', 'threat_intel', 'ueba', 'mssp_multitenant']);
+        let lastSignedRecord = null;
+
+        function esc(s) {
+            return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+        }
+
+        function toast(msg) {
+            const el = document.getElementById('toast');
+            el.textContent = msg;
+            el.style.display = 'block';
+            clearTimeout(window.__tTimer);
+            window.__tTimer = setTimeout(() => el.style.display = 'none', 3200);
+        }
+
+        function setLang(l) {
+            lang = l === 'tr' ? 'tr' : 'en';
+            localStorage.setItem('studio_lang', lang);
+            document.getElementById('btn-lang-tr').classList.toggle('btn-primary', lang === 'tr');
+            document.getElementById('btn-lang-en').classList.toggle('btn-primary', lang === 'en');
+            document.querySelectorAll('[data-i18n]').forEach(el => {
+                const k = el.getAttribute('data-i18n');
+                if (i18n[lang][k]) el.textContent = i18n[lang][k];
+            });
+            renderModules();
+            renderLedger();
+        }
+
+        function switchTab(name) {
+            document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.getAttribute('data-tab') === name));
+            document.querySelectorAll('.tab-pane').forEach(p => p.classList.toggle('active', p.id === 'pane-' + name));
+            if (name === 'ledger') renderLedger();
+        }
+
+        async function loadStatus() {
+            const res = await fetch('/api/studio/status');
+            studioState = await res.json();
+            const badge = document.getElementById('key-status-badge');
+            const pubEl = document.getElementById('studio-pubkey');
+            const dirEl = document.getElementById('studio-keys-dir');
+            const genBtn = document.getElementById('btn-init-keys');
+            const rotBtn = document.getElementById('btn-rotate-keys');
+
+            if (dirEl) dirEl.textContent = studioState.keys_dir || '-';
+            if (studioState.has_private_key) {
+                badge.className = 'badge badge-ok';
+                badge.textContent = lang === 'tr' ? 'İmza Anahtarı Hazır' : 'Signing Key Ready';
+                pubEl.textContent = studioState.public_key_hex;
+                genBtn.style.display = 'none';
+                rotBtn.style.display = 'inline-flex';
+            } else {
+                badge.className = 'badge badge-warn';
+                badge.textContent = lang === 'tr' ? 'Anahtar Üretilmedi' : 'No Keypair Yet';
+                pubEl.textContent = '-';
+                genBtn.style.display = 'inline-flex';
+                rotBtn.style.display = 'none';
+            }
+            renderModules();
+            renderLedger();
+        }
+
+        async function initKeypair(overwrite) {
+            if (overwrite && !confirm(lang === 'tr'
+                ? 'Yeni anahtar çifti üretmek mevcut üretici anahtarının üzerine yazar. Devam edilsin mi?'
+                : 'Rotating the vendor keypair overwrites your current signing key. Continue?')) return;
+            const res = await fetch('/api/studio/init-keys', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ overwrite })
+            });
+            const data = await res.json();
+            if (!res.ok) { toast(data.error || 'Error'); return; }
+            toast(lang === 'tr' ? 'Ed25519 anahtar çifti oluşturuldu.' : 'Ed25519 vendor keypair generated.');
+            await loadStatus();
+        }
+
+        function copyPubKey() {
+            if (!studioState.public_key_hex) { toast('Generate a keypair first'); return; }
+            navigator.clipboard?.writeText(studioState.public_key_hex);
+            toast(lang === 'tr' ? 'Açık anahtar kopyalandı.' : 'Public verification key copied.');
+        }
+
+        function onModeChange() {
+            const mode = document.getElementById('f-mode').value;
+            document.getElementById('f-max-tenants-wrap').style.display = mode === 'mssp' ? 'block' : 'none';
+            if (mode === 'single') {
+                selectedMods.delete('mssp_multitenant');
+            } else {
+                selectedMods.add('mssp_multitenant');
+            }
+            renderModules();
+        }
+
+        function onValidityChange() {
+            const v = document.getElementById('f-validity').value;
+            document.getElementById('f-custom-date-wrap').style.display = v === 'custom' ? 'block' : 'none';
+        }
+
+        function toggleModule(id) {
+            const mode = document.getElementById('f-mode').value;
+            if (id === 'core_syslog') return;
+            if (mode === 'single' && id === 'mssp_multitenant') return;
+            if (selectedMods.has(id)) selectedMods.delete(id);
+            else selectedMods.add(id);
+            renderModules();
+        }
+
+        function applyPreset(kind) {
+            const mode = document.getElementById('f-mode').value;
+            const all = (studioState.catalog || []).map(m => m.id);
+            if (kind === 'all') selectedMods = new Set(all);
+            else if (kind === '5651') selectedMods = new Set(['core_syslog', 'compliance_5651']);
+            else if (kind === 'soc') selectedMods = new Set(['core_syslog', 'compliance_5651', 'siem_soc', 'threat_intel', 'ueba']);
+            else if (kind === 'endpoint_pam') selectedMods = new Set(['core_syslog', 'endpoint_edr', 'endpoint_fim_dlp', 'remote_pam']);
+            else selectedMods = new Set(['core_syslog']);
+
+            if (mode === 'single') selectedMods.delete('mssp_multitenant');
+            else selectedMods.add('mssp_multitenant');
+            renderModules();
+        }
+
+        function renderModules() {
+            const grid = document.getElementById('module-picker-grid');
+            const mode = document.getElementById('f-mode').value;
+            const catalog = studioState.catalog || [];
+            let count = 0;
+            grid.innerHTML = catalog.map(m => {
+                const lockedCore = !!m.always_core;
+                const disabledSingle = mode === 'single' && m.id === 'mssp_multitenant';
+                const checked = lockedCore || (!disabledSingle && selectedMods.has(m.id));
+                if (checked) count++;
+                const name = lang === 'tr' ? (m.name_tr || m.name) : m.name;
+                return `
+                    <div class="module-card ${checked ? 'selected' : ''} ${(lockedCore || disabledSingle) ? 'disabled' : ''}" onclick="toggleModule('${esc(m.id)}')">
+                        <input type="checkbox" ${checked ? 'checked' : ''} ${(lockedCore || disabledSingle) ? 'disabled' : ''} onclick="event.stopPropagation(); toggleModule('${esc(m.id)}')">
+                        <div>
+                            <div class="module-name">${esc(name)}</div>
+                            <div class="module-desc">${esc(m.description)}</div>
+                            <div class="module-id">${esc(m.id)}</div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+            document.getElementById('selected-modules-count').textContent = `${count} / ${catalog.length} ${lang === 'tr' ? 'seçili' : 'selected'}`;
+        }
+
+        function importRequestFile(input) {
+            const file = input?.files?.[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = () => {
+                try {
+                    const req = JSON.parse(String(reader.result || '{}'));
+                    if (req.deployment_mode) document.getElementById('f-mode').value = req.deployment_mode === 'single' ? 'single' : 'mssp';
+                    if (req.customer_name) document.getElementById('f-customer').value = req.customer_name;
+                    if (req.sub_company) document.getElementById('f-subcompany').value = req.sub_company;
+                    if (req.machine_id) document.getElementById('f-machine').value = req.machine_id;
+                    if (Array.isArray(req.modules) && req.modules.length) {
+                        selectedMods = new Set(req.modules);
+                    }
+                    onModeChange();
+                    toast(lang === 'tr' ? '.req dosyası başarıyla yüklendi.' : 'Offline .req request imported.');
+                } catch (e) {
+                    toast('Invalid .req JSON file');
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        async function signLicense() {
+            const customer = document.getElementById('f-customer').value.trim();
+            if (!customer) {
+                toast(lang === 'tr' ? 'Müşteri adı zorunludur.' : 'Customer name is required.');
+                return;
+            }
+            const mode = document.getElementById('f-mode').value;
+            const valMode = document.getElementById('f-validity').value;
+            const payload = {
+                license_id: document.getElementById('f-lic-id').value.trim(),
+                customer_name: customer,
+                sub_company: document.getElementById('f-subcompany').value.trim(),
+                deployment_mode: mode,
+                modules: Array.from(selectedMods),
+                max_tenants: mode === 'single' ? 1 : (parseInt(document.getElementById('f-max-tenants').value, 10) || 0),
+                max_agents: parseInt(document.getElementById('f-max-agents').value, 10) || 0,
+                max_eps: parseInt(document.getElementById('f-max-eps').value, 10) || 0,
+                machine_id: document.getElementById('f-machine').value.trim() || '*',
+                days: valMode === 'custom' ? 0 : parseInt(valMode, 10),
+                expires_at: valMode === 'custom' ? document.getElementById('f-exp-date').value : '',
+                notes: document.getElementById('f-notes').value.trim()
+            };
+
+            const res = await fetch('/api/studio/sign', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const data = await res.json();
+            if (!res.ok) { toast(data.error || 'Signing failed'); return; }
+
+            lastSignedRecord = data.record;
+            document.getElementById('signed-output-wrap').style.display = 'block';
+            document.getElementById('signed-filename-badge').textContent = `${data.record.filename} (${data.record.license_id})`;
+            document.getElementById('signed-output-box').textContent = data.record.license_block;
+            toast(lang === 'tr' ? 'Offline lisans başarıyla imzalandı.' : 'Offline license signed successfully.');
+            await loadStatus();
+        }
+
+        function copySignedOutput() {
+            if (!lastSignedRecord) return;
+            navigator.clipboard?.writeText(lastSignedRecord.license_block);
+            toast(lang === 'tr' ? 'Lisans anahtarı kopyalandı.' : 'License key copied to clipboard.');
+        }
+
+        function downloadTextFile(filename, content) {
+            const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename || 'logseal.lic';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(url);
+        }
+
+        function downloadSignedOutput() {
+            if (!lastSignedRecord) return;
+            downloadTextFile(lastSignedRecord.filename, lastSignedRecord.license_block);
+        }
+
+        function loadVerifyFile(input) {
+            const file = input?.files?.[0];
+            if (!file) return;
+            const r = new FileReader();
+            r.onload = () => { document.getElementById('v-key').value = String(r.result || '').trim(); };
+            r.readAsText(file);
+        }
+
+        async function verifyLicense() {
+            const res = await fetch('/api/studio/verify', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    license_key: document.getElementById('v-key').value.trim(),
+                    machine_id: document.getElementById('v-machine').value.trim(),
+                    public_key_hex: document.getElementById('v-pub').value.trim()
+                })
+            });
+            const data = await res.json();
+            const box = document.getElementById('verify-result');
+            box.style.display = 'block';
+            if (data.valid) {
+                box.innerHTML = `<div class="badge badge-ok" style="margin-bottom:8px;">VALID ED25519 SIGNATURE</div><div class="output-box">${esc(JSON.stringify(data.payload, null, 2))}</div>`;
+            } else {
+                box.innerHTML = `<div class="badge badge-err" style="margin-bottom:8px;">INVALID: ${esc(data.error || 'Verification failed')}</div>` +
+                    (data.payload ? `<div class="output-box" style="color:#f87171;">${esc(JSON.stringify(data.payload, null, 2))}</div>` : '');
+            }
+        }
+
+        function renderLedger() {
+            const tbody = document.getElementById('ledger-tbody');
+            const q = (document.getElementById('ledger-search')?.value || '').trim().toLowerCase();
+            const list = (studioState.issued || []).filter(r => {
+                if (!q) return true;
+                return (r.customer_name || '').toLowerCase().includes(q) ||
+                    (r.sub_company || '').toLowerCase().includes(q) ||
+                    (r.license_id || '').toLowerCase().includes(q) ||
+                    (r.deployment_mode || '').toLowerCase().includes(q);
+            });
+            if (!list.length) {
+                tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:24px;">${lang === 'tr' ? 'Henüz üretilmiş lisans yok.' : 'No licenses issued yet.'}</td></tr>`;
+                return;
+            }
+            tbody.innerHTML = list.map((r, idx) => `
+                <tr>
+                    <td class="mono" style="font-size:11.5px;">${esc(r.license_id)}</td>
+                    <td>
+                        <div style="font-weight:600;">${esc(r.customer_name)}</div>
+                        ${r.sub_company ? `<div style="font-size:11px;color:var(--accent);">${esc(r.sub_company)}</div>` : ''}
+                    </td>
+                    <td><span class="badge badge-info">${esc((r.deployment_mode || 'mssp').toUpperCase())}</span></td>
+                    <td><span class="badge badge-ok">${(r.modules || []).length} modules</span></td>
+                    <td style="font-size:11.5px;color:var(--muted);">${esc(r.expires_at ? r.expires_at.split('T')[0] : 'Perpetual')}</td>
+                    <td style="text-align:right;white-space:nowrap;">
+                        <button class="btn btn-sm" onclick="copyLedger(${idx})">Copy</button>
+                        <button class="btn btn-sm btn-primary" onclick="dlLedger(${idx})">.lic</button>
+                        <button class="btn btn-sm btn-danger" onclick="delLedger('${esc(r.license_id)}')">Delete</button>
+                    </td>
+                </tr>
+            `).join('');
+            window.__filteredLedger = list;
+        }
+
+        function copyLedger(idx) {
+            const r = window.__filteredLedger?.[idx];
+            if (!r) return;
+            navigator.clipboard?.writeText(r.license_block);
+            toast(lang === 'tr' ? 'Lisans kopyalandı.' : 'License copied.');
+        }
+
+        function dlLedger(idx) {
+            const r = window.__filteredLedger?.[idx];
+            if (!r) return;
+            downloadTextFile(r.filename, r.license_block);
+        }
+
+        async function delLedger(id) {
+            const res = await fetch('/api/studio/issued/' + encodeURIComponent(id), { method: 'DELETE' });
+            if (res.ok) await loadStatus();
+        }
+
+        setLang(lang);
+        loadStatus();
+    </script>
+</body>
+</html>

@@ -5,12 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Valtrivo LogSeal - Merkezi Log Yönetimi ve Zaman Damgalama</title>
     <link rel="icon" type="image/svg+xml" href="/static/images/favicon.svg">
-    <link rel="stylesheet" href="/static/css/tokens.css?v=1.15.0">
-    <link rel="stylesheet" href="/static/css/theme.css?v=1.15.0">
-    <link rel="stylesheet" href="/static/css/dashboard.css?v=1.15.0">
-    <link rel="stylesheet" href="/static/css/components.css?v=1.15.0">
-    <link rel="stylesheet" href="/static/css/endpoint.css?v=1.15.0">
-    <link rel="stylesheet" href="/static/css/reports.css?v=1.15.0">
+    <link rel="stylesheet" href="/static/css/tokens.css?v=1.15.1">
+    <link rel="stylesheet" href="/static/css/theme.css?v=1.15.1">
+    <link rel="stylesheet" href="/static/css/dashboard.css?v=1.15.1">
+    <link rel="stylesheet" href="/static/css/components.css?v=1.15.1">
+    <link rel="stylesheet" href="/static/css/endpoint.css?v=1.15.1">
+    <link rel="stylesheet" href="/static/css/reports.css?v=1.15.1">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
@@ -25,7 +25,7 @@
                     <img id="sidebar-brand-logo" src="/static/images/logo.svg" width="34" height="34" alt="Valtrivo LogSeal" style="display: block;">
                 </div>
                 <div class="brand-text">
-                    <h2>Valtrivo LogSeal <span class="badge badge-secondary" id="brand-version" style="font-size: 10px; font-weight: 600; vertical-align: middle;">v1.15.0</span></h2>
+                    <h2>Valtrivo LogSeal <span class="badge badge-secondary" id="brand-version" style="font-size: 10px; font-weight: 600; vertical-align: middle;">v1.15.1</span></h2>
                     <span style="font-size: 11px; color: var(--text-muted); display: block; margin-top: 2px;" data-i18n="app_subtitle">Merkezi Log Yönetimi ve Zaman Damgalama</span>
                     <span style="font-size: 10px; color: var(--accent); display: block; font-style: italic; margin-top: 2px;" data-i18n="app_tagline">“Her kayıt, zamanıyla kanıt.”</span>
                 </div>
@@ -4845,7 +4845,7 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
                 <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); margin-bottom: 20px;">
                     <div class="stat-card">
                         <div class="stat-header" data-i18n="upd_stat_installed_ver">Installed Version</div>
-                        <div class="stat-value" id="upd-current-version" style="font-size: 1.5rem;">v1.15.0</div>
+                        <div class="stat-value" id="upd-current-version" style="font-size: 1.5rem;">v1.15.1</div>
                         <div class="stat-sub">Valtrivo LogSeal Platform</div>
                     </div>
                     <div class="stat-card">
@@ -5953,164 +5953,6 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
                 <div id="export-live-panel" style="display: none; margin-top: 14px; border-top: 1px solid rgba(255, 255, 255, 0.08); padding-top: 14px;">
                     <!-- Stage and Percentage Header -->
                     <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px;">
-                        <div style="display: flex; align-items: center; gap: 8px;">
-                            <span class="badge badge-info" id="export-stage-badge">BAŞLATILIYOR</span>
-                            <strong id="export-stage-text" style="font-size: 13px; color: var(--text-main);">Sunucu işlemi başlatılıyor...</strong>
-                        </div>
-                        <span id="export-progress-percent" style="font-size: 1.25rem; font-weight: 700; font-family: var(--font-mono); color: #10b981;">0%</span>
-                    </div>
-
-                    <!-- Animated Progress Track & Fill -->
-                    <div class="upd-progress-track" style="margin-bottom: 8px;">
-                        <div class="upd-progress-fill" id="export-progress-fill" style="width: 0%;"></div>
-                    </div>
-
-                    <!-- Active Subtitle Message -->
-                    <div id="export-progress-msg" style="font-size: 12px; color: var(--text-muted); margin-bottom: 10px; min-height: 18px;">
-                        Log arşivi oluşturma ve mühürleme görevi hazırlanıyor...
-                    </div>
-
-                    <!-- Real-Time Activity Terminal Console -->
-                    <div>
-                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                            <span style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-muted); font-weight: 600;" data-i18n="export_live_title">Sunucu İşlem Günlüğü (Canlı Terminal)</span>
-                            <span style="font-size: 11px; color: var(--text-muted); font-family: var(--font-mono);" id="export-console-stats">0 log</span>
-                        </div>
-                        <div class="upd-console" id="export-console-log" style="height: 150px; max-height: 150px; overflow-y: auto;">
-                            <div class="upd-log-line" style="color: var(--text-muted);">İşlem başlatılmayı bekliyor...</div>
-                        </div>
-                    </div>
-
-                    <!-- Success Summary Box -->
-                    <div id="export-success-box" class="alert-box alert-success" style="display: none; margin-top: 12px; flex-direction: column; gap: 6px;">
-                        <div style="display: flex; align-items: center; gap: 8px; font-weight: 600;">
-                            <span>✅ Dışa aktarma ve mühürleme başarıyla tamamlandı!</span>
-                        </div>
-                        <div id="export-success-details" style="font-size: 11.5px; color: var(--text-main); font-family: var(--font-mono); line-height: 1.5;"></div>
-                        <div style="margin-top: 4px; display: flex; gap: 8px;">
-                            <a id="export-btn-redownload" class="btn btn-sm btn-primary" href="#" target="_blank" style="text-decoration: none;" data-i18n="export_btn_redownload">⬇️ Dosyayı Tekrar İndir</a>
-                        </div>
-                    </div>
-                </div>
-
-                <div id="export-status-alert" class="alert-box alert-info" style="display: none; margin-top: 8px;">
-                    <span id="export-status-text">Loglar hazırlanıyor...</span>
-                </div>
-            </div>
-            <div class="modal-footer" style="display: flex; justify-content: space-between; align-items: center;">
-                <div id="export-footer-status" style="font-size: 12px; color: var(--text-muted);">
-                    5651 Sayılı Kanun Uyumlu Kriptografik Arşivleme
-                </div>
-                <div style="display: flex; gap: 10px;">
-                    <button class="btn btn-outline" id="btn-cancel-export-modal" data-i18n="btn_cancel">Kapat</button>
-                    <button class="btn btn-primary" id="btn-execute-export" data-i18n="btn_export_submit">Hemen Oluştur ve İndir</button>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- System Upgrade Progress & Console Modal -->
-    <div class="modal-backdrop" id="upgrade-modal" style="display: none;">
-        <div class="modal" style="max-width: 680px; width: 95%;">
-            <div class="modal-header" style="display: flex; justify-content: space-between; align-items: center;">
-                <div style="display: flex; align-items: center; gap: 10px;">
-                    <div>
-                        <h3 id="upd-modal-title" style="margin: 0; font-size: 1.15rem;">Platform Upgrade in Progress</h3>
-                        <div style="font-size: 11px; color: var(--text-muted);">Synchronizing with origin/main repository</div>
-                    </div>
-                </div>
-                <button class="btn-close" id="btn-close-upgrade-modal" style="display: none;">&times;</button>
-            </div>
-            <div class="modal-body" style="padding: 20px;">
-                <!-- Stage and Percentage Header -->
-                <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px;">
-                    <div style="display: flex; align-items: center; gap: 8px;">
-                        <span class="badge badge-info" id="upd-progress-stage-badge">PREPARING</span>
-                        <strong id="upd-progress-stage-text" style="font-size: 13px; color: var(--text-main);">Connecting to server...</strong>
-                    </div>
-                    <span id="upd-progress-percent" style="font-size: 1.25rem; font-weight: 700; font-family: var(--font-mono); color: #10b981;">0%</span>
-                </div>
-
-                <!-- Animated Progress Track & Fill -->
-                <div class="upd-progress-track" style="margin-bottom: 8px;">
-                    <div class="upd-progress-fill" id="upd-progress-fill" style="width: 0%;"></div>
-                </div>
-
-                <!-- Subtitle / Active Action Message -->
-                <div id="upd-progress-msg" style="font-size: 12px; color: var(--text-muted); margin-bottom: 16px; min-height: 18px;">
-                    Initializing update sequence...
-                </div>
-
-                <!-- Real-Time Activity Terminal Console -->
-                <div>
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                        <span style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-muted); font-weight: 600;">System Activity Stream</span>
-                        <span style="font-size: 11px; color: var(--text-muted); font-family: var(--font-mono);" id="upd-console-stats">0 events</span>
-                    </div>
-                    <div class="upd-console" id="upd-console-log">
-                        <div class="upd-log-line" style="color: var(--text-muted);">Ready to stream upgrade operations...</div>
-                    </div>
-                </div>
-            </div>
-            <div class="modal-footer" style="display: flex; justify-content: space-between; align-items: center; background: rgba(0,0,0,0.15);">
-                <div id="upd-modal-footer-status" style="font-size: 12px; color: var(--text-muted);">
-                    ⚠️ Please do not close this browser tab while the update is being applied.
-                </div>
-                <div style="display: flex; gap: 8px;">
-                    <button class="btn btn-primary" id="btn-reload-after-upgrade" style="display: none;">
-                        🔄 Reload Dashboard Now (<span id="upd-reload-countdown">5s</span>)
-                    </button>
-                    <button class="btn btn-outline" id="btn-dismiss-upgrade-modal" style="display: none;">
-                        Close
-                    </button>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- MODAL: SIEM Forensic Investigation Drawer / Modal -->
-    <div class="modal-backdrop" id="siem-investigate-modal" style="display: none;">
-        <div class="modal modal-wide" style="max-width: 900px; width: 95%;">
-            <div class="modal-header" style="display: flex; justify-content: space-between; align-items: center;">
-                <div style="display: flex; align-items: center; gap: 10px;">
-                    <div>
-                        <h3 id="siem-inv-title" style="margin: 0;">Security Incident Investigation</h3>
-                        <span id="siem-inv-rule-badge" class="badge badge-primary" style="font-size: 11px; margin-top: 2px;">RULE</span>
-                    </div>
-                </div>
-                <button class="close-btn" id="btn-close-siem-inv">&times;</button>
-            </div>
-            <div class="modal-body" style="padding: 20px; max-height: 80vh; overflow-y: auto;">
-                <!-- Summary Card -->
-                <div class="panel" style="margin-bottom: 16px; background: rgba(255,255,255,0.02);">
-                    <div class="panel-body" style="padding: 14px;">
-                        <div id="siem-inv-summary" style="font-size: 14px; font-weight: 500; margin-bottom: 12px; color: var(--text-main);">
-                            Summary text
-                        </div>
-                        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; font-size: 12px;">
-                            <div>
-                                <span class="text-muted" data-i18n="siem_inv_severity">Severity:</span>
-                                <span id="siem-inv-severity" class="badge badge-danger">CRITICAL</span>
-                            </div>
-                            <div>
-                                <span class="text-muted" data-i18n="siem_inv_risk">Risk Score:</span>
-                                <span id="siem-inv-risk" style="font-weight: 600; color: var(--accent);">85 / 100</span>
-                            </div>
-                            <div>
-                                <span class="text-muted" data-i18n="siem_inv_attacker_ip">Attacker IP:</span>
-                                <span id="siem-inv-src-ip" class="mono-code" style="font-weight: 600;">-</span>
-                            </div>
-                            <div>
-                                <span class="text-muted" data-i18n="siem_inv_target_user">Target User:</span>
-                                <span id="siem-inv-user" style="font-weight: 600;">-</span>
-                            </div>
-                            <div>
-                                <span class="text-muted" data-i18n="siem_inv_target_device">Target Device:</span>
-                                <span id="siem-inv-device" style="font-weight: 600;">-</span>
-                            </div>
-                            <div>
-                                <span class="text-muted" data-i18n="siem_inv_mitre">MITRE Technique:</span>
-                                <span id="siem-inv-mitre" class="badge badge-outline">-</span>
                             </div>
                             <div>
                                 <span class="text-muted" data-i18n="siem_inv_event_count">Event Count:</span>
@@ -9709,13 +9551,13 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
         </div>
     </div>
 
-    <script src="/static/js/marked.min.js?v=1.15.0"></script>
-    <script src="/static/js/translations.js?v=1.15.0"></script>
-    <script src="/static/js/remote-terminal.js?v=1.15.0"></script>
-    <script src="/static/js/remote-rdp.js?v=1.15.0"></script>
-    <script src="/static/js/fim-dlp-policy.js?v=1.15.0"></script>
-    <script src="/static/js/pam-vault.js?v=1.15.0"></script>
-    <script src="/static/js/app.js?v=1.15.0"></script>
-    <script src="/static/js/license.js?v=1.15.0"></script>
+    <script src="/static/js/marked.min.js?v=1.15.1"></script>
+    <script src="/static/js/translations.js?v=1.15.1"></script>
+    <script src="/static/js/remote-terminal.js?v=1.15.1"></script>
+    <script src="/static/js/remote-rdp.js?v=1.15.1"></script>
+    <script src="/static/js/fim-dlp-policy.js?v=1.15.1"></script>
+    <script src="/static/js/pam-vault.js?v=1.15.1"></script>
+    <script src="/static/js/app.js?v=1.15.1"></script>
+    <script src="/static/js/license.js?v=1.15.1"></script>
 </body>
 </html>

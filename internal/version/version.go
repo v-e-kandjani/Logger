@@ -8,16 +8,16 @@ import (
 )
 
 const (
-	DefaultVersion     = "v1.15.0"
+	DefaultVersion     = "v1.15.1"
 	DefaultBuildDate   = "2026-12-31"
-	DefaultCommitSHA   = "b18092d"
+	DefaultCommitSHA   = "c5651c1"
 	LatestAgentVersion = "v0.1.16"
 )
 
 var (
-	Version   = "v1.15.0"
+	Version   = "v1.15.1"
 	BuildDate = "2026-12-31"
-	CommitSHA = "b18092d"
+	CommitSHA = "c5651c1"
 	Platform  = "Valtrivo LogSeal"
 	Company   = "Valtrivo"
 	Tagline   = "Her kayıt, zamanıyla kanıt."

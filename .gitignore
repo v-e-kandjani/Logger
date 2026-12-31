@@ -24,6 +24,7 @@ config/.install_id
 config/license.lic
 config/license_public.key
 config/deployment.json
+license-keys/
 vendor_private.key
 *.private.key
 *.log
