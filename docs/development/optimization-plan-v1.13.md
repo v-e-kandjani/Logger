@@ -1,12 +1,13 @@
 # Valtrivo LogSeal — Grouped Optimization & Hardening Plan
 
 **Baseline Release:** `v1.13.1` (`70b687d`)  
+**Status:** **ALL 4 MILESTONES COMPLETED** (`v1.13.2`–`v1.13.5`, verified with `go test -race ./...`)  
 **Source:** Full-repository `ponytail-audit` quality, security, scale, and lean analysis.  
 **Execution Strategy:** 4 grouped milestones, each verified with automated tests (`go test -race`), version-bumped, pushed to `origin/main`, and rebuilt in Docker.
 
 ---
 
-## Milestone 1 (`v1.13.2`) — Security, Multi-Tenant Isolation, SQLi & RBAC Hardening
+## Milestone 1 (`v1.13.2` — Completed `b2024b5`) — Security, Multi-Tenant Isolation, SQLi & RBAC Hardening
 **Audit Findings Covered:** `#1, #2, #3, #4, #10`
 
 1. **Agent Bearer Token Authentication (`#1`)**
@@ -31,7 +32,7 @@
 
 ---
 
-## Milestone 2 (`v1.13.3`) — Hot-Path Scale, Concurrency & Memory Stability
+## Milestone 2 (`v1.13.3` — Completed `550b07a`) — Hot-Path Scale, Concurrency & Memory Stability
 **Audit Findings Covered:** `#5, #6, #7, #9`
 
 1. **Zero-DB HTTPS/FQDN Redirect Hot Path (`#5`)**
@@ -49,7 +50,7 @@
 
 ---
 
-## Milestone 3 (`v1.13.4` + Agent `v0.1.13`) — Endpoint Agent Safety & Auth/WebSocket Hardening
+## Milestone 3 (`v1.13.4` + Agent `v0.1.13` — Completed `9234439`) — Endpoint Agent Safety & Auth/WebSocket Hardening
 **Audit Findings Covered:** `#8, #11`
 
 1. **Agent Patch Injection & Signed/Verified Auto-Updater (`#8`)**
@@ -63,7 +64,7 @@
 
 ---
 
-## Milestone 4 (`v1.13.5`) — Streaming Downloads, ClickHouse Efficiency, Docker Build & Lean Cleanup
+## Milestone 4 (`v1.13.5` — Completed `530470a`) — Streaming Downloads, ClickHouse Efficiency, Docker Build & Lean Cleanup
 **Audit Findings Covered:** `#12, #13, #14, #15, #16, #17, #18`
 
 1. **Streaming Archive ZIP Downloads (`#12`)**

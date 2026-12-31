@@ -16,7 +16,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/syslog-platform/logger/internal/archive"
 	"github.com/syslog-platform/logger/internal/database/postgres"
+	"github.com/syslog-platform/logger/internal/license"
 	"github.com/syslog-platform/logger/internal/models"
+	"github.com/syslog-platform/logger/internal/tunnel"
 )
 
 func newTestSessionCookie(h *Handler, username, role, tenant string, isTenantAdmin bool) *http.Cookie {
@@ -440,5 +442,157 @@ func TestIsHTTPSRequest(t *testing.T) {
 	rTLS.TLS = &tls.ConnectionState{}
 	if !isHTTPSRequest(rTLS) {
 		t.Fatal("expected direct TLS request to return true")
+	}
+}
+
+func TestLicenseAndStorageOptimizeRequireRootSuperAdmin(t *testing.T) {
+	h := &Handler{
+		sessions: NewSessionManager(),
+	}
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+
+	// Sub-tenant Super Admin and TenantAdmin must be blocked with 403 on global license/storage-optimize routes
+	subSuperCookie := newTestSessionCookie(h, "sub-super", "Super Administrator", "acme-sub", false)
+	tenantAdminCookie := newTestSessionCookie(h, "tenant-admin", "TenantAdmin", "acme-sub", true)
+	rootSuperCookie := newTestSessionCookie(h, "root-admin", "Super Administrator", "default", false)
+
+	routes := []string{
+		"/api/v1/license/activate",
+		"/api/v1/license/deactivate",
+		"/api/v1/license/deployment-mode",
+		"/api/v1/license/request",
+		"/api/v1/license/public-key",
+		"/api/v1/system/storage/optimize",
+	}
+
+	for _, path := range routes {
+		for _, tc := range []struct {
+			name   string
+			cookie *http.Cookie
+		}{
+			{"SubTenantSuperAdmin", subSuperCookie},
+			{"TenantAdmin", tenantAdminCookie},
+		} {
+			r := httptest.NewRequest(http.MethodPost, path, bytes.NewBufferString(`{}`))
+			r.AddCookie(tc.cookie)
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, r)
+			if w.Code != http.StatusForbidden {
+				t.Errorf("%s on %s: expected 403 Forbidden, got %d", tc.name, path, w.Code)
+			}
+		}
+
+		// Root Super Admin passes RBAC middleware (reaches handler, never 401/403)
+		rRoot := httptest.NewRequest(http.MethodPost, path, bytes.NewBufferString(`{}`))
+		rRoot.AddCookie(rootSuperCookie)
+		wRoot := httptest.NewRecorder()
+		mux.ServeHTTP(wRoot, rRoot)
+		if wRoot.Code == http.StatusUnauthorized || wRoot.Code == http.StatusForbidden {
+			t.Errorf("RootSuperAdmin on %s: expected to pass auth, got %d", path, wRoot.Code)
+		}
+	}
+}
+
+func TestRequireModuleGatingReturns402AcrossAllLicensedModules(t *testing.T) {
+	pub, priv, err := license.GenerateKeyPair()
+	if err != nil {
+		t.Fatalf("GenerateKeyPair: %v", err)
+	}
+	tmpDir := t.TempDir()
+	mgr := license.NewManagerWithPubKey(tmpDir, pub)
+
+	// Sign a Single-Customer license with ONLY core_syslog (all paid modules disabled)
+	keyStr, err := license.Sign(license.Payload{
+		LicenseID:      "LS-CORE-ONLY",
+		CustomerName:   "Core Only Co",
+		DeploymentMode: license.ModeSingle,
+		Modules:        []string{"core_syslog"},
+	}, priv)
+	if err != nil {
+		t.Fatalf("Sign: %v", err)
+	}
+	if _, err := mgr.ActivateOfflineKey(keyStr); err != nil {
+		t.Fatalf("ActivateOfflineKey: %v", err)
+	}
+
+	h := &Handler{
+		sessions:   NewSessionManager(),
+		licenseMgr: mgr,
+	}
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+
+	rootCookie := newTestSessionCookie(h, "admin", "Super Administrator", "default", false)
+
+	gatedRoutes := []struct {
+		method string
+		path   string
+	}{
+		{http.MethodGet, "/api/v1/archives"},
+		{http.MethodGet, "/api/v1/siem/overview"},
+		{http.MethodGet, "/api/v1/reports/types"},
+		{http.MethodGet, "/api/v1/endpoint/agents"},
+		{http.MethodGet, "/api/v1/endpoint/patches/hosts"},
+		{http.MethodGet, "/api/v1/endpoint/fim/summary"},
+		{http.MethodGet, "/api/v1/endpoint/usb/stats"},
+		{http.MethodGet, "/api/v1/endpoint/ransomware/stats"},
+		{http.MethodGet, "/api/v1/pam/credentials"},
+		{http.MethodGet, "/api/v1/endpoint/remote/sessions"},
+		{http.MethodGet, "/api/v1/ti/stats"},
+		{http.MethodGet, "/api/v1/ueba/stats"},
+		{http.MethodGet, "/api/v1/soar/stats"},
+	}
+
+	for _, rt := range gatedRoutes {
+		r := httptest.NewRequest(rt.method, rt.path, nil)
+		r.AddCookie(rootCookie)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		if w.Code != http.StatusPaymentRequired {
+			t.Errorf("%s %s: expected 402 Payment Required when module disabled, got %d (%s)", rt.method, rt.path, w.Code, w.Body.String())
+		}
+	}
+}
+
+func TestRemoteSessionTenantIsolation(t *testing.T) {
+	hub := tunnel.NewHub()
+	sessID := uuid.New()
+	if err := hub.CreateSession(&tunnel.Session{
+		ID:         sessID,
+		TenantSlug: "tenant-alpha",
+		AgentID:    uuid.New(),
+		AgentUUID:  "agent-alpha",
+		Protocol:   "shell",
+	}); err != nil {
+		t.Fatalf("CreateSession: %v", err)
+	}
+
+	h := &Handler{
+		sessions:  NewSessionManager(),
+		tunnelHub: hub,
+	}
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+
+	betaCookie := newTestSessionCookie(h, "beta-analyst", "Security Analyst", "tenant-beta", false)
+
+	// Tenant Beta cannot attach to Tenant Alpha's remote shell WS
+	rWS := httptest.NewRequest(http.MethodGet, "/api/v1/endpoint/remote/shell/ws?session_id="+sessID.String(), nil)
+	rWS.AddCookie(betaCookie)
+	wWS := httptest.NewRecorder()
+	mux.ServeHTTP(wWS, rWS)
+	if wWS.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for cross-tenant shell WS connect, got %d", wWS.Code)
+	}
+
+	// Tenant Beta cannot terminate Tenant Alpha's live remote session
+	body, _ := json.Marshal(map[string]string{"session_id": sessID.String()})
+	rTerm := httptest.NewRequest(http.MethodPost, "/api/v1/endpoint/remote/sessions/terminate", bytes.NewReader(body))
+	rTerm.AddCookie(betaCookie)
+	wTerm := httptest.NewRecorder()
+	mux.ServeHTTP(wTerm, rTerm)
+	if wTerm.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for cross-tenant session terminate, got %d", wTerm.Code)
 	}
 }

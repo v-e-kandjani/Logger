@@ -1,6 +1,7 @@
 # Valtrivo LogSeal — Hardening, Exact Storage Capacity & Compression Optimization Plan (`v1.16.x`)
 
 **Baseline Release:** `v1.15.6` (`0c8c2e6`)  
+**Status:** **ALL 5 MILESTONES COMPLETED** (`v1.16.0`–`v1.16.4`, verified with `go test -race ./...`)  
 **Sources:**
 1. Fresh full-repository `ponytail-audit` across `v1.14.0–v1.15.6` (Remote Access/RDP/SSH, Light PAM Vault, PatchMon, FIM/DLP Policies, Endpoint Groups, Offline Modular Licensing, License Studio).
 2. Deep storage engine inspection across ClickHouse (`syslog_events`, `endpoint_events`, `events_1m`, `events_per_minute`), PostgreSQL operational tables, and 5651 legal archive compression.
@@ -9,7 +10,7 @@
 
 ---
 
-## Milestone 1 (`v1.16.0`) — MSSP Multi-Tenant Isolation & Offline License Enforcement
+## Milestone 1 (`v1.16.0` — Completed `86c848d`) — MSSP Multi-Tenant Isolation & Offline License Enforcement
 **Audit Findings Covered:** `#1, #2, #3, #4, #5, #6, #10`
 
 1. **Tenant-Safe Endpoint Group Deletion (`#1`)** — `internal/database/postgres/endpoint_groups.go`
@@ -34,7 +35,7 @@
 
 ---
 
-## Milestone 2 (`v1.16.1`) — Light PAM, HTML5 Guacamole & PatchMon Completeness
+## Milestone 2 (`v1.16.1` — Completed `fcf6da4`) — Light PAM, HTML5 Guacamole & PatchMon Completeness
 **Audit Findings Covered:** `#7, #8, #9, #11, #13, #15`
 
 1. **Lock Down Internal HTML5 Guacamole Bridge Listener (`#7`)** — `internal/tunnel/guacamole.go`
@@ -51,7 +52,7 @@
 
 ---
 
-## Milestone 3 (`v1.16.2`) — Exact Storage Capacity Intelligence & Interactive Disk Planner
+## Milestone 3 (`v1.16.2` — Completed `93f14ff`) — Exact Storage Capacity Intelligence & Interactive Disk Planner
 **Goal:** Give operators exact, real-time visibility into how much data is stored, what consumes every megabyte, and exactly how many **events, gigabytes, and days** fit on the server disk — starting on Day 1 (not waiting 7 days!).
 
 1. **Real-Time Rolling Capacity Engine (`internal/database/clickhouse/capacity.go`)**
@@ -77,7 +78,7 @@
 
 ---
 
-## Milestone 4 (`v1.16.3`) — Storage Compression & Bloat Optimization (40%–65% Disk Savings)
+## Milestone 4 (`v1.16.3` — Completed `28f08bb`) — Storage Compression & Bloat Optimization (40%–65% Disk Savings)
 **Goal:** Cut ClickHouse, Archive, and PostgreSQL storage footprints dramatically without losing 5651 legal verbatim log fidelity or query speed.
 
 1. **Eliminate Duplicate `message` / `raw_message` Storage (~20%–35% ClickHouse Savings)**
@@ -108,7 +109,7 @@
 
 ---
 
-## Milestone 5 (`v1.16.4`) — Security Regression Tests, Lean Cleanup & Documentation Closeout
+## Milestone 5 (`v1.16.4` — Completed) — Security Regression Tests, Lean Cleanup & Documentation Closeout
 **Audit Findings Covered:** `#12, #14` + `optimization-plan-v1.13.md` closeout
 
 1. **Automated Security, Tenant-Isolation & Storage Tests (`#12`)**

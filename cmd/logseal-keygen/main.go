@@ -54,7 +54,6 @@ func main() {
 		maxAgents := fs.Int("max-agents", 0, "Max endpoint agents (0 = unlimited)")
 		maxEPS := fs.Int("max-eps", 0, "Max EPS (0 = unlimited)")
 		days := fs.Int("days", 365, "Validity duration in days (0 = perpetual)")
-		machineID := fs.String("machine-id", "*", "Bind to specific MachineID or '*' for portable")
 		licenseID := fs.String("id", "", "Optional custom license ID")
 		notes := fs.String("notes", "", "Optional license notes")
 		outPath := fs.String("out", "", "Optional output .lic file path (prints to stdout if empty)")
@@ -71,7 +70,6 @@ func main() {
 			MaxTenants:     *maxTenants,
 			MaxAgents:      *maxAgents,
 			MaxEPS:         *maxEPS,
-			MachineID:      *machineID,
 			Notes:          *notes,
 		}
 
@@ -93,9 +91,6 @@ func main() {
 			}
 			if req.DeploymentMode != "" {
 				p.DeploymentMode = req.DeploymentMode
-			}
-			if req.MachineID != "" && p.MachineID == "*" {
-				p.MachineID = req.MachineID
 			}
 			if len(req.Modules) > 0 {
 				p.Modules = req.Modules
@@ -127,7 +122,6 @@ func main() {
 		fs := flag.NewFlagSet("verify", flag.ExitOnError)
 		pubPath := fs.String("pub", "vendor_public.key", "Path to Ed25519 public key (hex)")
 		licPath := fs.String("license", "", "Path to .lic file")
-		machineID := fs.String("machine-id", "", "Optional host MachineID to verify binding")
 		_ = fs.Parse(os.Args[2:])
 
 		pubRaw, err := os.ReadFile(*pubPath)
@@ -142,7 +136,7 @@ func main() {
 		if err != nil {
 			fatal(err)
 		}
-		p, err := license.Verify(string(licRaw), ed25519.PublicKey(pubBytes), *machineID)
+		p, err := license.Verify(string(licRaw), ed25519.PublicKey(pubBytes))
 		if err != nil {
 			fatal(err)
 		}

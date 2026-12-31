@@ -253,6 +253,11 @@ Valtrivo LogSeal platformunu en son sürüme güncellemek için iki yöntem mevc
 - 🌐 [**Ağ Mimarisi ve Port Gereksinimleri**](docs/PORT_SPECIFICATIONS.tr.md) — Tam port matrisi, veritabanı loopback izolasyonu (PostgreSQL 5432 & ClickHouse 8123/9000), edge proxy daemon WAN çıkışı ve firewall kurulumu.
 - 🚀 [**Yükseltme ve Sıfır Veri Kaybı Bakım Kılavuzu**](UPGRADE.md) — Tek tıkla web güncellemeleri, otomatik yükseltme öncesi veritabanı anlık görüntüleri ve geri alma yönergeleri.
 
+- **v1.16.4** (Aşama 5 — Güvenlik Regresyon Testleri, Kod Sadeleştirme & Plan Kapanışı):
+  - Kök yönetici lisans/optimizasyon RBAC denetimi, tüm 13 lisanslı modül grubunda `HTTP 402` doğrulaması, çapraz kiracı uzak oturum izolasyonu, PAM port/oturum limitleri, Guacamole IP doğrulaması, lisans `MaxEPS` kotası ve depolama kapasite hesaplaması için `-race` regresyon testleri eklendi.
+  - Kullanılmayan `MachineID` / `.install_id` kalıntıları `internal/license`, `license_routes.go`, `logseal-license-studio` ve `logseal-keygen` içinden temizlendi (`-75 satır`).
+  - `optimization-plan-v1.13.md` ve `optimization-plan-v1.16.md` geliştirme planları tamamlandı olarak güncellendi.
+
 - **v1.16.3** (Aşama 4 — ClickHouse, Arşiv & PostgreSQL Depolama Sıkıştırma Optimizasyonu):
   - ClickHouse yazımlarında `raw_message` 5651 uyumu için birebir korunarak eşleşen çift `message` depolaması kaldırıldı; tüm okuma/arşiv sorgularında `if(empty(message), raw_message, message)` ile kesintisiz çözümleme eklendi.
   - Kullanılmayan `events_per_minute` tablosunu kaldıran, çift Bloom indeksini düşürüp `GRANULARITY 4` yapan, 7 günden eski verilere `ZSTD(9)` soğuk katman yeniden sıkıştırma kuralı ekleyen ve eski PostgreSQL operasyonel kayıtlarını temizleyen tek tıkla `POST /api/v1/system/storage/optimize` API'si ve arayüz butonu eklendi.

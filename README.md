@@ -264,6 +264,11 @@ curl -O -J "http://localhost:8080/api/v1/archives/download?id=<ARCHIVE_ID>&type=
 - 🌐 [**Network Architecture & Port Specifications**](docs/PORT_SPECIFICATIONS.md) — Complete port matrix, database loopback isolation (PostgreSQL 5432 & ClickHouse 8123/9000), edge proxy daemon WAN egress, and firewall setup.
 - 🚀 [**Upgrade & Zero-Data-Loss Maintenance Guide**](UPGRADE.md) — 1-click web upgrades, automated pre-upgrade database snapshots, and rollback instructions.
 
+- **v1.16.4** (Milestone 5 — Security Regression Tests, Lean Cleanup & Plan Closeout):
+  - Added `-race` regression test suites covering root-only license & storage-optimize RBAC, HTTP `402` module gating across all 13 licensed module groups, cross-tenant remote session isolation, PAM port/session policies, Guacamole peer IP filtering, platform `MaxEPS` license enforcement, and storage capacity forecast/optimization hint math.
+  - Removed dead `MachineID` / `.install_id` scaffolding across `internal/license`, `internal/api/license_routes.go`, `cmd/logseal-license-studio`, and `cmd/logseal-keygen` (`-75 lines`).
+  - Closed out `docs/development/optimization-plan-v1.13.md` and `docs/development/optimization-plan-v1.16.md` with completion commit references.
+
 - **v1.16.3** (Milestone 4 — ClickHouse, Archive & PostgreSQL Storage Compression Optimization):
   - Deduplicated `message` vs. `raw_message` in ClickHouse batch inserts (keeping `raw_message` 100% verbatim for 5651 compliance and resolving via `if(empty(message), raw_message, message)` on all read/archive paths).
   - Added 1-click Root Super Admin storage optimizer (`POST /api/v1/system/storage/optimize` + UI button) that drops unused `events_per_minute` MV, drops duplicate `idx_message` bloom index, tunes `tokenbf_v1` to `GRANULARITY 4`, enables 7-day cold-tier `ZSTD(9)` TTL recompression, compacts ClickHouse parts, and prunes expired PostgreSQL operational tables.

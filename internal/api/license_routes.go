@@ -172,7 +172,7 @@ func (h *Handler) handleLicenseDeploymentMode(w http.ResponseWriter, r *http.Req
 	})
 }
 
-// handleLicenseOfflineRequest generates an offline .req payload bound to this server's MachineID.
+// handleLicenseOfflineRequest generates a portable offline .req JSON payload.
 func (h *Handler) handleLicenseOfflineRequest(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
@@ -199,7 +199,6 @@ func (h *Handler) handleLicenseOfflineRequest(w http.ResponseWriter, r *http.Req
 	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"request_json": doc,
-		"machine_id":   h.licenseMgr.MachineID(),
 		"filename":     "logseal-license-request.req",
 	})
 }

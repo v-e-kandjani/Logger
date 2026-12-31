@@ -22,7 +22,6 @@ func TestOfflineSignAndVerifyRoundTrip(t *testing.T) {
 		Modules:        []string{"core_syslog", "siem_soc", "remote_pam"},
 		MaxAgents:      250,
 		MaxEPS:         10000,
-		MachineID:      "ABCD1234-567890EF-11223344-55667788",
 		ExpiresAt:      time.Now().UTC().Add(30 * 24 * time.Hour).Format(time.RFC3339),
 	}
 
@@ -34,8 +33,8 @@ func TestOfflineSignAndVerifyRoundTrip(t *testing.T) {
 		t.Fatalf("unexpected license prefix: %s", keyStr)
 	}
 
-	// Verify with matching machine ID
-	verified, err := Verify(keyStr, pub, p.MachineID)
+	// Verify portable Ed25519 offline signature
+	verified, err := Verify(keyStr, pub)
 	if err != nil {
 		t.Fatalf("Verify failed: %v", err)
 	}
@@ -46,23 +45,18 @@ func TestOfflineSignAndVerifyRoundTrip(t *testing.T) {
 		t.Fatalf("expected single mode max_tenants=1, got mode=%s max=%d", verified.DeploymentMode, verified.MaxTenants)
 	}
 
-	// Verify portable across any host (no machine ID lock)
-	if _, err := Verify(keyStr, pub, "00000000-00000000-00000000-00000000"); err != nil {
-		t.Fatalf("expected portable license to verify on any host, got: %v", err)
-	}
-
 	// Tamper signature must fail
 	tampered := keyStr[:len(keyStr)-2] + "AA"
 	if tampered == keyStr {
 		tampered = keyStr[:len(keyStr)-2] + "BB"
 	}
-	if _, err := Verify(tampered, pub, p.MachineID); err == nil {
+	if _, err := Verify(tampered, pub); err == nil {
 		t.Fatalf("expected tampered signature to fail")
 	}
 
 	// Wrong public key must fail
 	pub2, _, _ := GenerateKeyPair()
-	if _, err := Verify(keyStr, pub2, p.MachineID); err == nil {
+	if _, err := Verify(keyStr, pub2); err == nil {
 		t.Fatalf("expected wrong public key to fail")
 	}
 }
@@ -73,14 +67,13 @@ func TestExpiredLicenseRejected(t *testing.T) {
 		CustomerName:   "Expired Customer",
 		DeploymentMode: ModeMSSP,
 		Modules:        []string{"siem_soc"},
-		MachineID:      "*",
 		ExpiresAt:      time.Now().UTC().Add(-24 * time.Hour).Format(time.RFC3339),
 	}
 	keyStr, err := Sign(p, priv)
 	if err != nil {
 		t.Fatalf("Sign failed: %v", err)
 	}
-	if _, err := Verify(keyStr, pub, "ANY-HOST"); err == nil || !strings.Contains(err.Error(), "expired") {
+	if _, err := Verify(keyStr, pub); err == nil || !strings.Contains(err.Error(), "expired") {
 		t.Fatalf("expected expired error, got %v", err)
 	}
 }
@@ -102,7 +95,6 @@ func TestManagerActivationSubTenantIntersectionAndPersistence(t *testing.T) {
 		DeploymentMode: ModeMSSP,
 		Modules:        []string{"siem_soc", "endpoint_edr", "remote_pam"},
 		MaxTenants:     2,
-		MachineID:      mgr.MachineID(),
 	}, priv)
 	if err != nil {
 		t.Fatalf("Sign failed: %v", err)
@@ -169,7 +161,6 @@ func TestSingleCustomerModeBlocksMultiTenantCreation(t *testing.T) {
 		SubCompany:     "Acme Logistics Ltd",
 		DeploymentMode: ModeSingle,
 		Modules:        []string{"core_syslog", "compliance_5651", "remote_pam"},
-		MachineID:      "*",
 	}, priv)
 	if err != nil {
 		t.Fatalf("Sign failed: %v", err)

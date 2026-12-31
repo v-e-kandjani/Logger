@@ -48,7 +48,6 @@ func TestLicenseStudioWorkflow(t *testing.T) {
 		"sub_company": "Acme Logistics",
 		"deployment_mode": "single",
 		"modules": ["core_syslog", "compliance_5651", "remote_pam"],
-		"machine_id": "ABCD1234-567890EF-11223344-55667788",
 		"days": 365
 	}`
 	req = httptest.NewRequest(http.MethodPost, "/api/studio/sign", bytes.NewBufferString(signBody))
@@ -71,7 +70,6 @@ func TestLicenseStudioWorkflow(t *testing.T) {
 	// 4. Verify the signed license
 	verPayload, _ := json.Marshal(map[string]string{
 		"license_key": signResp.Record.LicenseBlock,
-		"machine_id":  "ABCD1234-567890EF-11223344-55667788",
 	})
 	req = httptest.NewRequest(http.MethodPost, "/api/studio/verify", bytes.NewBuffer(verPayload))
 	rec = httptest.NewRecorder()

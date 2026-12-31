@@ -36,7 +36,6 @@ type IssuedRecord struct {
 	MaxTenants     int      `json:"max_tenants"`
 	MaxAgents      int      `json:"max_agents"`
 	MaxEPS         int      `json:"max_eps"`
-	MachineID      string   `json:"machine_id"`
 	IssuedAt       string   `json:"issued_at"`
 	ExpiresAt      string   `json:"expires_at,omitempty"`
 	Notes          string   `json:"notes,omitempty"`
@@ -215,7 +214,6 @@ func (s *studioServer) handleSign(w http.ResponseWriter, r *http.Request) {
 		MaxTenants     int      `json:"max_tenants"`
 		MaxAgents      int      `json:"max_agents"`
 		MaxEPS         int      `json:"max_eps"`
-		MachineID      string   `json:"machine_id"`
 		Days           int      `json:"days"`
 		ExpiresAt      string   `json:"expires_at"`
 		Notes          string   `json:"notes"`
@@ -260,7 +258,6 @@ func (s *studioServer) handleSign(w http.ResponseWriter, r *http.Request) {
 		MaxTenants:     req.MaxTenants,
 		MaxAgents:      req.MaxAgents,
 		MaxEPS:         req.MaxEPS,
-		MachineID:      strings.TrimSpace(req.MachineID),
 		IssuedAt:       now.Format(time.RFC3339),
 		ExpiresAt:      expStr,
 		Notes:          strings.TrimSpace(req.Notes),
@@ -271,8 +268,8 @@ func (s *studioServer) handleSign(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	// Re-parse normalized payload via Verify (with empty localMachineID so machine-bound keys still inspect cleanly)
-	norm, _ := license.Verify(signed, s.pubKey, "")
+	// Re-parse normalized payload via Verify
+	norm, _ := license.Verify(signed, s.pubKey)
 	if norm != nil {
 		p = *norm
 	}
@@ -300,7 +297,6 @@ func (s *studioServer) handleSign(w http.ResponseWriter, r *http.Request) {
 		MaxTenants:     p.MaxTenants,
 		MaxAgents:      p.MaxAgents,
 		MaxEPS:         p.MaxEPS,
-		MachineID:      p.MachineID,
 		IssuedAt:       p.IssuedAt,
 		ExpiresAt:      p.ExpiresAt,
 		Notes:          p.Notes,
@@ -325,7 +321,6 @@ func (s *studioServer) handleVerify(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		LicenseKey   string `json:"license_key"`
 		PublicKeyHex string `json:"public_key_hex"`
-		MachineID    string `json:"machine_id"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
@@ -349,7 +344,7 @@ func (s *studioServer) handleVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	p, err := license.Verify(req.LicenseKey, pub, strings.TrimSpace(req.MachineID))
+	p, err := license.Verify(req.LicenseKey, pub)
 	if err != nil {
 		writeJSON(w, http.StatusOK, map[string]interface{}{
 			"valid":   false,

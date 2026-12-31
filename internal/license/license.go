@@ -3,7 +3,6 @@ package license
 import (
 	"crypto/ed25519"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -80,7 +79,6 @@ type Payload struct {
 	MaxTenants     int      `json:"max_tenants"` // 0 = unlimited; forced to 1 in single mode
 	MaxAgents      int      `json:"max_agents"` // 0 = unlimited
 	MaxEPS         int      `json:"max_eps"`    // 0 = unlimited
-	MachineID      string   `json:"machine_id,omitempty"`
 	IssuedAt       string   `json:"issued_at"`
 	ExpiresAt      string   `json:"expires_at,omitempty"` // empty = perpetual
 	Notes          string   `json:"notes,omitempty"`
@@ -98,7 +96,6 @@ type DeploymentProfile struct {
 type Status struct {
 	State          string       `json:"state"`           // "active", "evaluation", "expired", "invalid"
 	Enforced       bool         `json:"enforced"`        // true when a license is installed (active/expired/invalid)
-	MachineID      string       `json:"machine_id"`
 	DeploymentMode string       `json:"deployment_mode"` // "mssp" or "single"
 	CustomerName   string       `json:"customer_name"`
 	SubCompany     string       `json:"sub_company"`
@@ -118,7 +115,6 @@ type Status struct {
 
 // OfflineRequest is exported from an air-gapped LogSeal server and fed to `logseal-keygen`.
 type OfflineRequest struct {
-	MachineID      string   `json:"machine_id"`
 	DeploymentMode string   `json:"deployment_mode"`
 	CustomerName   string   `json:"customer_name"`
 	SubCompany     string   `json:"sub_company,omitempty"`
@@ -130,7 +126,6 @@ type OfflineRequest struct {
 type Manager struct {
 	mu          sync.RWMutex
 	configDir   string
-	machineID   string
 	pubKey      ed25519.PublicKey
 	profile     DeploymentProfile
 	payload     *Payload
@@ -193,7 +188,6 @@ func Sign(p Payload, privKey ed25519.PrivateKey) (string, error) {
 	if strings.TrimSpace(p.IssuedAt) == "" {
 		p.IssuedAt = time.Now().UTC().Format(time.RFC3339)
 	}
-	p.MachineID = ""
 	p.Modules = NormalizeModules(p.Modules, p.DeploymentMode)
 
 	rawJSON, err := json.Marshal(p)
@@ -219,9 +213,9 @@ func CleanLicenseText(raw string) string {
 	return strings.Join(lines, "")
 }
 
-// Verify cryptographically validates an offline license key against the Ed25519 public key,
-// machine binding, and expiration timestamp.
-func Verify(rawKey string, pubKey ed25519.PublicKey, localMachineID string) (*Payload, error) {
+// Verify cryptographically validates an offline license key against the Ed25519 public key
+// and expiration timestamp.
+func Verify(rawKey string, pubKey ed25519.PublicKey) (*Payload, error) {
 	if len(pubKey) != ed25519.PublicKeySize {
 		return nil, errors.New("invalid Ed25519 public key")
 	}
@@ -291,7 +285,6 @@ func NewManager(configDir string) *Manager {
 
 	m := &Manager{
 		configDir:   configDir,
-		machineID:   resolveMachineID(configDir),
 		pubKey:      resolvePublicKey(configDir),
 		profile:     loadDeploymentProfile(configDir),
 		licensePath: filepath.Join(configDir, "license.lic"),
@@ -320,30 +313,6 @@ func NewManagerWithPubKey(configDir string, pubKey ed25519.PublicKey) *Manager {
 	}
 	m.mu.Unlock()
 	return m
-}
-
-func resolveMachineID(configDir string) string {
-	// 1. Check persisted installation ID first so Docker rebuilds keep the exact same fingerprint
-	idPath := filepath.Join(configDir, ".install_id")
-	if raw, err := os.ReadFile(idPath); err == nil {
-		if s := strings.TrimSpace(string(raw)); len(s) >= 16 {
-			return s
-		}
-	}
-	// 2. Derive from /etc/machine-id if present, otherwise generate cryptographically random 128-bit ID
-	var seed []byte
-	if sysID, err := os.ReadFile("/etc/machine-id"); err == nil && len(strings.TrimSpace(string(sysID))) > 0 {
-		seed = []byte("logseal-host:" + strings.TrimSpace(string(sysID)))
-	} else {
-		rnd := make([]byte, 32)
-		_, _ = rand.Read(rnd)
-		seed = rnd
-	}
-	sum := sha256.Sum256(seed)
-	fp := strings.ToUpper(hex.EncodeToString(sum[:16]))
-	formatted := fmt.Sprintf("%s-%s-%s-%s", fp[0:8], fp[8:16], fp[16:24], fp[24:32])
-	_ = os.WriteFile(idPath, []byte(formatted+"\n"), 0600)
-	return formatted
 }
 
 func resolvePublicKey(configDir string) ed25519.PublicKey {
@@ -400,7 +369,7 @@ func (m *Manager) saveDeploymentProfileLocked() {
 }
 
 func (m *Manager) applyRawLicenseLocked(rawKey string) error {
-	payload, err := Verify(rawKey, m.pubKey, m.machineID)
+	payload, err := Verify(rawKey, m.pubKey)
 	if err != nil {
 		m.payload = payload
 		m.lastErr = err.Error()
@@ -475,7 +444,7 @@ func (m *Manager) ActivateOfflineKey(rawKey string) (*Status, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	payload, err := Verify(rawKey, m.pubKey, m.machineID)
+	payload, err := Verify(rawKey, m.pubKey)
 	if err != nil {
 		return nil, err
 	}
@@ -507,13 +476,6 @@ func (m *Manager) DeactivateLicense() *Status {
 	return m.statusLocked()
 }
 
-// MachineID returns this installation's deterministic hardware/install fingerprint.
-func (m *Manager) MachineID() string {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	return m.machineID
-}
-
 // Status returns the current runtime license & deployment status.
 func (m *Manager) Status() *Status {
 	m.mu.RLock()
@@ -525,7 +487,6 @@ func (m *Manager) statusLocked() *Status {
 	st := &Status{
 		State:          m.state,
 		Enforced:       m.state != "evaluation",
-		MachineID:      m.machineID,
 		DeploymentMode: m.profile.DeploymentMode,
 		CustomerName:   m.profile.CustomerName,
 		SubCompany:     m.profile.SubCompany,
@@ -671,7 +632,6 @@ func (m *Manager) BuildOfflineRequest(mode, customer, subCompany string, modules
 		modules = AllModuleIDList()
 	}
 	req := OfflineRequest{
-		MachineID:      m.MachineID(),
 		DeploymentMode: mode,
 		CustomerName:   strings.TrimSpace(customer),
 		SubCompany:     strings.TrimSpace(subCompany),

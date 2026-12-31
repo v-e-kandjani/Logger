@@ -89,3 +89,19 @@ func TestSuspendedTenantRejection(t *testing.T) {
 		t.Fatalf("expected suspended tenant to be rejected, got allowed=%t, err=%v", allowed, err)
 	}
 }
+
+func TestPlatformLicensedMaxEPSEnforcement(t *testing.T) {
+	enforcer := NewQuotaEnforcer(nil)
+	enforcer.SetPlatformMaxEPSProvider(func() int { return 50 })
+	ctx := context.Background()
+
+	// Even root 'default' tenant must obey the licensed platform MaxEPS cap
+	allowed, _, _, err := enforcer.CheckIngestQuota(ctx, "default", 40)
+	if !allowed || err != nil {
+		t.Fatalf("expected 40 events within 50 EPS license cap to pass, got allowed=%t err=%v", allowed, err)
+	}
+	allowedOver, _, maxEPS, errOver := enforcer.CheckIngestQuota(ctx, "default", 20)
+	if allowedOver || errOver == nil || maxEPS != 50 {
+		t.Fatalf("expected burst 60 > 50 EPS license cap to be rejected, got allowed=%t max=%d err=%v", allowedOver, maxEPS, errOver)
+	}
+}

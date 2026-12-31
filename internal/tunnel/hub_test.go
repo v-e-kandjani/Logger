@@ -109,3 +109,75 @@ func TestHubSessionCapsAntiSpoofingAndTerminate(t *testing.T) {
 		t.Fatalf("expected CreateSession to succeed after freeing slot: %v", err)
 	}
 }
+
+func TestValidateTunnelPortAgainstPolicy(t *testing.T) {
+	// Hard security allowlist still blocks non-admin ports even if present in tenant CSV
+	if ValidateTunnelPortAgainstPolicy(80, "22,80,3389") {
+		t.Fatalf("expected port 80 blocked even if listed in CSV")
+	}
+	if ValidateTunnelPortAgainstPolicy(5432, "5432") {
+		t.Fatalf("expected port 5432 blocked even if listed in CSV")
+	}
+	// Tenant restricting CSV to RDP only blocks SSH port 22
+	if ValidateTunnelPortAgainstPolicy(22, "3389") {
+		t.Fatalf("expected port 22 blocked when PAM allowed_ports is 3389 only")
+	}
+	if !ValidateTunnelPortAgainstPolicy(3389, "3389") {
+		t.Fatalf("expected port 3389 allowed when listed in PAM allowed_ports")
+	}
+	// Empty CSV falls back to full safe allowlist
+	if !ValidateTunnelPortAgainstPolicy(22, "") {
+		t.Fatalf("expected port 22 allowed when PAM allowed_ports is empty")
+	}
+}
+
+func TestHubPerTenantSessionCap(t *testing.T) {
+	hub := NewHub()
+	for i := 0; i < 2; i++ {
+		if err := hub.CreateSession(&Session{
+			ID:                uuid.New(),
+			TenantSlug:        "acme",
+			AgentID:           uuid.New(),
+			AgentUUID:         uuid.New().String(),
+			Protocol:          "rdp_html5",
+			MaxTenantSessions: 2,
+		}); err != nil {
+			t.Fatalf("session %d failed: %v", i, err)
+		}
+	}
+	// 3rd session for acme must be rejected by tenant PAM cap (2)
+	if err := hub.CreateSession(&Session{
+		ID:                uuid.New(),
+		TenantSlug:        "acme",
+		AgentID:           uuid.New(),
+		AgentUUID:         uuid.New().String(),
+		Protocol:          "rdp_html5",
+		MaxTenantSessions: 2,
+	}); err == nil {
+		t.Fatalf("expected tenant MaxTenantSessions cap to reject 3rd session")
+	}
+	// Different tenant must still be allowed
+	if err := hub.CreateSession(&Session{
+		ID:                uuid.New(),
+		TenantSlug:        "beta",
+		AgentID:           uuid.New(),
+		AgentUUID:         uuid.New().String(),
+		Protocol:          "rdp_html5",
+		MaxTenantSessions: 2,
+	}); err != nil {
+		t.Fatalf("expected independent tenant session to succeed: %v", err)
+	}
+}
+
+func TestIsPeerAllowedForGuacd(t *testing.T) {
+	guacdIPs := resolveExpectedPeerIPs("172.20.0.5:4822")
+	if !isPeerAllowedForGuacd("172.20.0.5:51234", guacdIPs) {
+		t.Fatalf("expected matching guacd IP to be allowed")
+	}
+	if !isPeerAllowedForGuacd("127.0.0.1:51234", guacdIPs) {
+		t.Fatalf("expected loopback peer to be allowed")
+	}
+	if isPeerAllowedForGuacd("192.168.1.99:51234", guacdIPs) {
+		t.Fatalf("expected unrelated LAN IP to be rejected")
+	}
+}
