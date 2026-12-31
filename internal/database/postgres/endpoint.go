@@ -1522,7 +1522,7 @@ func (db *DB) ListEndpointPolicies(ctx context.Context, tenantSlug string) ([]mo
 }
 
 // GetEndpointPolicy retrieves a specific policy by ID
-func (db *DB) GetEndpointPolicy(ctx context.Context, policyID uuid.UUID) (*models.EndpointPolicy, error) {
+func (db *DB) GetEndpointPolicy(ctx context.Context, policyID uuid.UUID, tenantSlug string) (*models.EndpointPolicy, error) {
 	query := `
 		SELECT 
 			p.id, p.tenant_slug, p.name, p.description, p.revision, p.config_json, p.is_default,
@@ -1530,12 +1530,12 @@ func (db *DB) GetEndpointPolicy(ctx context.Context, policyID uuid.UUID) (*model
 			COALESCE(COUNT(a.id), 0) AS agent_count
 		FROM endpoint_policies p
 		LEFT JOIN endpoint_agents a ON a.policy_id = p.id
-		WHERE p.id = $1
+		WHERE p.id = $1 AND ($2 = '' OR $2 = 'all' OR p.tenant_slug = $2)
 		GROUP BY p.id, p.tenant_slug, p.name, p.description, p.revision, p.config_json, p.is_default, p.created_at, p.updated_at
 	`
 	var p models.EndpointPolicy
 	var cfgJSON []byte
-	err := db.pool.QueryRow(ctx, query, policyID).Scan(
+	err := db.pool.QueryRow(ctx, query, policyID, tenantSlug).Scan(
 		&p.ID, &p.TenantSlug, &p.Name, &p.Description, &p.Revision, &cfgJSON, &p.IsDefault,
 		&p.CreatedAt, &p.UpdatedAt, &p.AgentCount,
 	)
@@ -1641,12 +1641,19 @@ func (db *DB) DeleteEndpointPolicy(ctx context.Context, policyID uuid.UUID, tena
 }
 
 // AssignAgentPolicy assigns a specific policy to an agent
-func (db *DB) AssignAgentPolicy(ctx context.Context, agentUUID string, policyID uuid.UUID) error {
+func (db *DB) AssignAgentPolicy(ctx context.Context, tenantSlug, agentUUID string, policyID uuid.UUID) error {
+	var ok int
+	if err := db.pool.QueryRow(ctx, `
+		SELECT 1 FROM endpoint_policies
+		WHERE id = $1 AND ($2 = '' OR $2 = 'all' OR tenant_slug = $2)
+	`, policyID, tenantSlug).Scan(&ok); err != nil {
+		return errors.New("policy not found in tenant")
+	}
 	res, err := db.pool.Exec(ctx, `
 		UPDATE endpoint_agents
 		SET policy_id = $2, policy_revision = 0, updated_at = NOW()
-		WHERE agent_uuid = $1
-	`, agentUUID, policyID)
+		WHERE agent_uuid = $1 AND ($3 = '' OR $3 = 'all' OR tenant_slug = $3)
+	`, agentUUID, policyID, tenantSlug)
 	if err != nil {
 		return fmt.Errorf("assigning policy: %w", err)
 	}
@@ -1654,6 +1661,17 @@ func (db *DB) AssignAgentPolicy(ctx context.Context, agentUUID string, policyID 
 		return errors.New("agent not found")
 	}
 	return nil
+}
+
+// CountTotalEnrolledAgents counts enrolled endpoint agents (optionally excluding a re-enrolling agent_uuid).
+func (db *DB) CountTotalEnrolledAgents(ctx context.Context, excludeAgentUUID string) (int, error) {
+	var count int
+	err := db.pool.QueryRow(ctx, `
+		SELECT COUNT(*)
+		FROM endpoint_agents
+		WHERE ($1 = '' OR agent_uuid != $1)
+	`, strings.TrimSpace(excludeAgentUUID)).Scan(&count)
+	return count, err
 }
 
 // GetAgentPolicyConfig retrieves the effective policy config for an agent (explicit -> group -> default)

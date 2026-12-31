@@ -69,19 +69,28 @@ func (db *DB) MarkRemoteAccessSessionActive(ctx context.Context, id uuid.UUID) e
 
 // FinishRemoteAccessSession records final status, byte counts, and end timestamp.
 func (db *DB) FinishRemoteAccessSession(ctx context.Context, id uuid.UUID, status string, txBytes, rxBytes int64, errMsg string) error {
+	_, err := db.FinishRemoteAccessSessionScoped(ctx, "", id, status, txBytes, rxBytes, errMsg)
+	return err
+}
+
+// FinishRemoteAccessSessionScoped updates a remote session record only when it belongs to tenantSlug.
+func (db *DB) FinishRemoteAccessSessionScoped(ctx context.Context, tenantSlug string, id uuid.UUID, status string, txBytes, rxBytes int64, errMsg string) (bool, error) {
 	if status == "" {
 		status = "closed"
 	}
-	_, err := db.pool.Exec(ctx, `
+	res, err := db.pool.Exec(ctx, `
 		UPDATE remote_access_sessions
-		SET status = $2,
-		    bytes_tx = $3,
-		    bytes_rx = $4,
-		    error_message = COALESCE(NULLIF($5, ''), error_message),
-		    ended_at = NOW()
-		WHERE id = $1
-	`, id, status, txBytes, rxBytes, errMsg)
-	return err
+		SET status = $3,
+		    bytes_tx = CASE WHEN $4 > 0 THEN $4 ELSE bytes_tx END,
+		    bytes_rx = CASE WHEN $5 > 0 THEN $5 ELSE bytes_rx END,
+		    error_message = COALESCE(NULLIF($6, ''), error_message),
+		    ended_at = COALESCE(ended_at, NOW())
+		WHERE id = $1 AND ($2 = '' OR $2 = 'all' OR tenant_slug = $2)
+	`, id, tenantSlug, status, txBytes, rxBytes, errMsg)
+	if err != nil {
+		return false, err
+	}
+	return res.RowsAffected() > 0, nil
 }
 
 // ListRemoteAccessSessions lists recent and active remote shell/RDP/SSH sessions for a tenant.

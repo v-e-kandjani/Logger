@@ -158,6 +158,21 @@ func (h *Handler) handleAgentEnroll(w http.ResponseWriter, r *http.Request) {
 		req.IPAddress = clientIP
 	}
 
+	// Enforce offline license MaxAgents quota before consuming enrollment token
+	if h.licenseMgr != nil {
+		st := h.licenseMgr.Status()
+		if st.MaxAgents > 0 {
+			if activeCount, cErr := h.pgDB.CountTotalEnrolledAgents(r.Context(), req.AgentUUID); cErr == nil && activeCount >= st.MaxAgents {
+				writeJSON(w, http.StatusPaymentRequired, map[string]interface{}{
+					"error":      fmt.Sprintf("Licensed endpoint agent limit reached (%d / %d).", activeCount, st.MaxAgents),
+					"code":       "LICENSE_AGENT_LIMIT_REACHED",
+					"max_agents": st.MaxAgents,
+				})
+				return
+			}
+		}
+	}
+
 	// Validate and consume enrollment token
 	tenantSlug, groupID, err := h.pgDB.ValidateAndConsumeEnrollmentToken(r.Context(), rawToken, req.OSType)
 	if err != nil {
@@ -1213,7 +1228,7 @@ func (h *Handler) handleEndpointPolicyDetail(w http.ResponseWriter, r *http.Requ
 
 	switch r.Method {
 	case http.MethodGet:
-		p, err := h.pgDB.GetEndpointPolicy(r.Context(), pID)
+		p, err := h.pgDB.GetEndpointPolicy(r.Context(), pID, tenant)
 		if err != nil {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "policy not found"})
 			return
@@ -1327,9 +1342,10 @@ func (h *Handler) handleEndpointPolicyAssign(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	tenant := h.tenantScope(r)
 	successCount := 0
 	for _, u := range uuids {
-		if err := h.pgDB.AssignAgentPolicy(r.Context(), strings.TrimSpace(u), req.PolicyID); err == nil {
+		if err := h.pgDB.AssignAgentPolicy(r.Context(), tenant, strings.TrimSpace(u), req.PolicyID); err == nil {
 			successCount++
 		}
 	}

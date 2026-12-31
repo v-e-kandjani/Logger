@@ -253,6 +253,11 @@ Valtrivo LogSeal platformunu en son sürüme güncellemek için iki yöntem mevc
 - 🌐 [**Ağ Mimarisi ve Port Gereksinimleri**](docs/PORT_SPECIFICATIONS.tr.md) — Tam port matrisi, veritabanı loopback izolasyonu (PostgreSQL 5432 & ClickHouse 8123/9000), edge proxy daemon WAN çıkışı ve firewall kurulumu.
 - 🚀 [**Yükseltme ve Sıfır Veri Kaybı Bakım Kılavuzu**](UPGRADE.md) — Tek tıkla web güncellemeleri, otomatik yükseltme öncesi veritabanı anlık görüntüleri ve geri alma yönergeleri.
 
+- **v1.16.0** (Aşama 1 — MSSP Çoklu Kiracı İzolasyonu & Offline Lisans Zorunlu Kılma):
+  - Uç nokta grup silme (işlem içi kiracı doğrulaması), politika okuma/atama, Light PAM kasa `agent_id`/`group_id` sahiplik kontrolü ve uzak oturum sonlandırma işlemlerindeki çoklu kiracı sınırları sıkılaştırıldı.
+  - Tüm `/api/v1/license/*` yönetim uç noktaları yalnızca Kök Süper Yönetici (`requireRootSuperAdmin`) yetkisine kilitlendi.
+  - SIEM, 5651 Arşiv, Endpoint/PatchMon ve FIM/USB/DLP rotalarında sunucu taraflı `requireModule` (`HTTP 402`) denetimi ile offline lisans `MaxAgents` ve `MaxEPS` kotaları devreye alındı.
+
 - **v1.15.6** (Web Arayüzü Sistem Güncelleme Modalı Onarımı ve Sürüm Bilgisi Düzeltmesi):
   - `v1.15.1` (`f238b3b`) sırasında `web/templates/index.html` içinden yanlışlıkla kesilen `#upgrade-modal` (canlı yükseltme ilerleme çubuğu, SSE terminal konsolu ve otomatik yeniden yükleme sayacı), `#export-live-panel` / `#btn-execute-export` ve `#siem-investigate-modal` üst bölümü eksiksiz geri yüklendi.
   - `ReloadRuntimeVersion()` (`internal/version/version.go`) güncellenerek eski bir `config/.version_info` dosyasının yeni Docker derlemesindeki `CommitSHA` ve `BuildDate` değerlerini ezmesi engellendi.

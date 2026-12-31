@@ -264,6 +264,11 @@ curl -O -J "http://localhost:8080/api/v1/archives/download?id=<ARCHIVE_ID>&type=
 - 🌐 [**Network Architecture & Port Specifications**](docs/PORT_SPECIFICATIONS.md) — Complete port matrix, database loopback isolation (PostgreSQL 5432 & ClickHouse 8123/9000), edge proxy daemon WAN egress, and firewall setup.
 - 🚀 [**Upgrade & Zero-Data-Loss Maintenance Guide**](UPGRADE.md) — 1-click web upgrades, automated pre-upgrade database snapshots, and rollback instructions.
 
+- **v1.16.0** (Milestone 1 — MSSP Multi-Tenant Isolation & Offline License Enforcement):
+  - Fixed cross-tenant boundary gaps across Endpoint Group deletion (transactional tenant check before detaching members), Endpoint Policy reads/assignments (`GetEndpointPolicy`, `AssignAgentPolicy`, `AssignGroupPolicy`, `ApplyModulePolicyToTargets`), PAM Vault `agent_id`/`group_id` ownership verification, and tenant-scoped Remote Session termination (`FinishRemoteAccessSessionScoped`).
+  - Locked all `/api/v1/license/*` management routes to `requireRootSuperAdmin` so sub-tenant admins cannot alter platform licensing.
+  - Enforced server-side `requireModule` (`HTTP 402`) across SIEM, 5651 Archives, Endpoint/PatchMon, and FIM/USB/DLP routes, plus enforced offline license `MaxAgents` (on agent enrollment) and `MaxEPS` (in `QuotaEnforcer`).
+
 - **v1.15.6** (Restore Web UI System Upgrade Modal & Fix Stale Version Info Override):
   - Restored `#upgrade-modal` (live upgrade progress bar, SSE terminal console, and auto-reload countdown), `#export-live-panel` / `#btn-execute-export`, and `#siem-investigate-modal` header in `web/templates/index.html` which had been accidentally clipped in `v1.15.1` (`f238b3b`).
   - Hardened `ReloadRuntimeVersion()` (`internal/version/version.go`) so an older `config/.version_info` file can no longer overwrite `CommitSHA` or `BuildDate` after a fresh Docker rebuild.

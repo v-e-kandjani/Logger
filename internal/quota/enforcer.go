@@ -10,13 +10,14 @@ import (
 	"github.com/syslog-platform/logger/internal/models"
 )
 
-// QuotaEnforcer manages active tenant-level rate limiting (EPS) and node limits
+// QuotaEnforcer manages active tenant-level rate limiting (EPS) and platform license EPS caps.
 type QuotaEnforcer struct {
-	mu          sync.RWMutex
-	db          *postgres.DB
-	tenantEPS   map[string]*tenantRateBucket
-	tenantCache map[string]*cachedTenant
-	cacheTTL    time.Duration
+	mu                 sync.RWMutex
+	db                 *postgres.DB
+	tenantEPS          map[string]*tenantRateBucket
+	tenantCache        map[string]*cachedTenant
+	cacheTTL           time.Duration
+	platformMaxEPSFunc func() int
 }
 
 type cachedTenant struct {
@@ -43,9 +44,61 @@ func NewQuotaEnforcer(db *postgres.DB) *QuotaEnforcer {
 	}
 }
 
-// CheckIngestQuota verifies tenant status and EPS rate limit
+// SetPlatformMaxEPSProvider configures a dynamic callback (e.g. from offline license manager)
+// returning the platform-wide maximum EPS cap (0 = unlimited).
+func (q *QuotaEnforcer) SetPlatformMaxEPSProvider(fn func() int) {
+	q.mu.Lock()
+	q.platformMaxEPSFunc = fn
+	q.mu.Unlock()
+}
+
+func (q *QuotaEnforcer) platformMaxEPS() int {
+	q.mu.RLock()
+	fn := q.platformMaxEPSFunc
+	q.mu.RUnlock()
+	if fn == nil {
+		return 0
+	}
+	return fn()
+}
+
+func (q *QuotaEnforcer) checkBucket(bucketKey string, maxEPS, incomingCount int) (bool, float64, int) {
+	bucket := q.getRateBucket(bucketKey)
+	bucket.mu.Lock()
+	defer bucket.mu.Unlock()
+
+	nowSec := time.Now().Unix()
+	if bucket.lastSec != nowSec {
+		bucket.historyIdx = (bucket.historyIdx + 1) % 10
+		bucket.history[bucket.historyIdx] = bucket.secCount
+		bucket.secCount = 0
+		bucket.lastSec = nowSec
+
+		sum := 0
+		for _, c := range bucket.history {
+			sum += c
+		}
+		bucket.avgEPS = float64(sum) / 10.0
+	}
+
+	if bucket.secCount+incomingCount > maxEPS {
+		return false, bucket.avgEPS, bucket.secCount + incomingCount
+	}
+	bucket.secCount += incomingCount
+	return true, bucket.avgEPS, bucket.secCount
+}
+
+// CheckIngestQuota verifies platform license EPS cap, tenant status, and tenant EPS rate limit.
 func (q *QuotaEnforcer) CheckIngestQuota(ctx context.Context, tenantSlug string, incomingCount int) (allowed bool, currentEPS float64, maxEPS int, err error) {
-	// Root 'default' tenant has unlimited quotas (0 = ∞)
+	// 1. Platform-wide offline license MaxEPS enforcement (applies across all tenants when > 0)
+	if platMax := q.platformMaxEPS(); platMax > 0 {
+		ok, cur, burst := q.checkBucket("__platform__", platMax, incomingCount)
+		if !ok {
+			return false, cur, platMax, fmt.Errorf("platform licensed EPS limit exceeded: burst %d EPS > license cap %d EPS", burst, platMax)
+		}
+	}
+
+	// Root 'default' tenant has unlimited per-tenant quotas (0 = ∞)
 	if tenantSlug == "" || tenantSlug == "default" {
 		return true, 0, 0, nil
 	}
@@ -69,31 +122,11 @@ func (q *QuotaEnforcer) CheckIngestQuota(ctx context.Context, tenantSlug string,
 		return true, 0, 0, nil
 	}
 
-	bucket := q.getRateBucket(tenantSlug)
-	bucket.mu.Lock()
-	defer bucket.mu.Unlock()
-
-	nowSec := time.Now().Unix()
-	if bucket.lastSec != nowSec {
-		bucket.historyIdx = (bucket.historyIdx + 1) % 10
-		bucket.history[bucket.historyIdx] = bucket.secCount
-		bucket.secCount = 0
-		bucket.lastSec = nowSec
-
-		sum := 0
-		for _, c := range bucket.history {
-			sum += c
-		}
-		bucket.avgEPS = float64(sum) / 10.0
+	ok, cur, burst := q.checkBucket(tenantSlug, maxEPS, incomingCount)
+	if !ok {
+		return false, cur, maxEPS, fmt.Errorf("tenant '%s' EPS quota exceeded: burst %d EPS > limit %d EPS", tenantSlug, burst, maxEPS)
 	}
-
-	currentEPS = bucket.avgEPS
-	if bucket.secCount+incomingCount > maxEPS {
-		return false, currentEPS, maxEPS, fmt.Errorf("tenant '%s' EPS quota exceeded: burst %d EPS > limit %d EPS", tenantSlug, bucket.secCount+incomingCount, maxEPS)
-	}
-
-	bucket.secCount += incomingCount
-	return true, currentEPS, maxEPS, nil
+	return true, cur, maxEPS, nil
 }
 
 // RecordIngest increments the counter for a tenant

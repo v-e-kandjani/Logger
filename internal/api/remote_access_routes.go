@@ -291,7 +291,15 @@ func (h *Handler) handleRemoteSessionTerminate(w http.ResponseWriter, r *http.Re
 	}
 
 	terminated := h.tunnelHub.TerminateSession(sessID.String())
-	_ = h.pgDB.FinishRemoteAccessSession(r.Context(), sessID, "terminated", 0, 0, "Terminated by "+h.currentUsername(r))
+	updated, dbErr := h.pgDB.FinishRemoteAccessSessionScoped(r.Context(), tenant, sessID, "terminated", 0, 0, "Terminated by "+h.currentUsername(r))
+	if dbErr != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": dbErr.Error()})
+		return
+	}
+	if !terminated && !updated {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "remote session not found"})
+		return
+	}
 
 	h.recordAudit(r, "REMOTE_SESSION_TERMINATED", "endpoint/remote/sessions/"+sessID.String(), "SUCCESS", map[string]interface{}{
 		"session_id":  sessID.String(),

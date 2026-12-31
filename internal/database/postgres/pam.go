@@ -168,6 +168,28 @@ func (db *DB) GetPAMCredentialSecrets(ctx context.Context, tenantSlug string, id
 	return &c, passEnc, privKeyEnc, nil
 }
 
+func (db *DB) validatePAMScopeOwnership(ctx context.Context, tenantSlug string, agentID, groupID *uuid.UUID) error {
+	if agentID != nil && *agentID != uuid.Nil {
+		var ok int
+		if err := db.pool.QueryRow(ctx, `
+			SELECT 1 FROM endpoint_agents
+			WHERE id = $1 AND ($2 = '' OR $2 = 'all' OR tenant_slug = $2)
+		`, *agentID, tenantSlug).Scan(&ok); err != nil {
+			return errors.New("agent_id not found in tenant")
+		}
+	}
+	if groupID != nil && *groupID != uuid.Nil {
+		var ok int
+		if err := db.pool.QueryRow(ctx, `
+			SELECT 1 FROM endpoint_agent_groups
+			WHERE id = $1 AND ($2 = '' OR $2 = 'all' OR tenant_slug = $2)
+		`, *groupID, tenantSlug).Scan(&ok); err != nil {
+			return errors.New("group_id not found in tenant")
+		}
+	}
+	return nil
+}
+
 // CreatePAMCredential inserts a newly encrypted vault credential.
 func (db *DB) CreatePAMCredential(ctx context.Context, c *models.PAMCredential, passEnc, privKeyEnc string) (*models.PAMCredential, error) {
 	if c.ID == uuid.Nil {
@@ -175,6 +197,9 @@ func (db *DB) CreatePAMCredential(ctx context.Context, c *models.PAMCredential, 
 	}
 	if c.TenantSlug == "" || c.TenantSlug == "all" {
 		c.TenantSlug = "default"
+	}
+	if err := db.validatePAMScopeOwnership(ctx, c.TenantSlug, c.AgentID, c.GroupID); err != nil {
+		return nil, err
 	}
 	c.Name = strings.TrimSpace(c.Name)
 	c.Username = strings.TrimSpace(c.Username)
@@ -212,6 +237,9 @@ func (db *DB) UpdatePAMCredential(ctx context.Context, tenantSlug string, c *mod
 	c.Username = strings.TrimSpace(c.Username)
 	if c.Name == "" || c.Username == "" {
 		return errors.New("name and username are required")
+	}
+	if err := db.validatePAMScopeOwnership(ctx, tenantSlug, c.AgentID, c.GroupID); err != nil {
+		return err
 	}
 	res, err := db.pool.Exec(ctx, `
 		UPDATE pam_credentials

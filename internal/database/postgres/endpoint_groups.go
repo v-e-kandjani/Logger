@@ -69,6 +69,16 @@ func (db *DB) CreateEndpointGroup(ctx context.Context, tenantSlug, name, descrip
 		return nil, errors.New("group name is required")
 	}
 
+	if policyID != nil {
+		var ok int
+		if err := db.pool.QueryRow(ctx, `
+			SELECT 1 FROM endpoint_policies
+			WHERE id = $1 AND ($2 = '' OR $2 = 'all' OR tenant_slug = $2)
+		`, *policyID, tenantSlug).Scan(&ok); err != nil {
+			return nil, errors.New("policy not found in tenant")
+		}
+	}
+
 	var g EndpointGroupWithMembers
 	err := db.pool.QueryRow(ctx, `
 		INSERT INTO endpoint_agent_groups (tenant_slug, name, description, policy_id, created_at, updated_at)
@@ -93,6 +103,15 @@ func (db *DB) CreateEndpointGroup(ctx context.Context, tenantSlug, name, descrip
 
 // UpdateEndpointGroup edits group metadata/policy and resets policy_revision for members when policy changes.
 func (db *DB) UpdateEndpointGroup(ctx context.Context, groupID uuid.UUID, tenantSlug, name, description string, policyID *uuid.UUID) error {
+	if policyID != nil {
+		var ok int
+		if err := db.pool.QueryRow(ctx, `
+			SELECT 1 FROM endpoint_policies
+			WHERE id = $1 AND ($2 = '' OR $2 = 'all' OR tenant_slug = $2)
+		`, *policyID, tenantSlug).Scan(&ok); err != nil {
+			return errors.New("policy not found in tenant")
+		}
+	}
 	res, err := db.pool.Exec(ctx, `
 		UPDATE endpoint_agent_groups
 		SET name = COALESCE(NULLIF($2, ''), name),
@@ -111,26 +130,36 @@ func (db *DB) UpdateEndpointGroup(ctx context.Context, groupID uuid.UUID, tenant
 		_, _ = db.pool.Exec(ctx, `
 			UPDATE endpoint_agents
 			SET policy_id = $1, policy_revision = 0, updated_at = NOW()
-			WHERE group_id = $2
-		`, *policyID, groupID)
+			WHERE group_id = $2 AND ($3 = '' OR $3 = 'all' OR tenant_slug = $3)
+		`, *policyID, groupID, tenantSlug)
 	}
 	return nil
 }
 
-// DeleteEndpointGroup removes a group and detaches its member agents cleanly.
+// DeleteEndpointGroup removes a group and detaches its member agents cleanly within a tenant-verified transaction.
 func (db *DB) DeleteEndpointGroup(ctx context.Context, groupID uuid.UUID, tenantSlug string) error {
-	_, _ = db.pool.Exec(ctx, `UPDATE endpoint_agents SET group_id = NULL WHERE group_id = $1`, groupID)
-	res, err := db.pool.Exec(ctx, `
-		DELETE FROM endpoint_agent_groups
-		WHERE id = $1 AND ($2 = '' OR $2 = 'all' OR tenant_slug = $2)
-	`, groupID, tenantSlug)
+	tx, err := db.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
-	if res.RowsAffected() == 0 {
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var ownerID uuid.UUID
+	if err := tx.QueryRow(ctx, `
+		SELECT id FROM endpoint_agent_groups
+		WHERE id = $1 AND ($2 = '' OR $2 = 'all' OR tenant_slug = $2)
+		FOR UPDATE
+	`, groupID, tenantSlug).Scan(&ownerID); err != nil {
 		return errors.New("endpoint group not found")
 	}
-	return nil
+
+	if _, err := tx.Exec(ctx, `UPDATE endpoint_agents SET group_id = NULL WHERE group_id = $1`, ownerID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM endpoint_agent_groups WHERE id = $1`, ownerID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // SetEndpointGroupMembers replaces membership of a group and syncs the group's policy onto new members.
@@ -169,6 +198,13 @@ func (db *DB) SetEndpointGroupMembers(ctx context.Context, tenantSlug string, gr
 func (db *DB) AssignGroupPolicy(ctx context.Context, tenantSlug string, groupIDs []uuid.UUID, policyID uuid.UUID) ([]string, error) {
 	if len(groupIDs) == 0 || policyID == uuid.Nil {
 		return nil, errors.New("group_ids and policy_id are required")
+	}
+	var ok int
+	if err := db.pool.QueryRow(ctx, `
+		SELECT 1 FROM endpoint_policies
+		WHERE id = $1 AND ($2 = '' OR $2 = 'all' OR tenant_slug = $2)
+	`, policyID, tenantSlug).Scan(&ok); err != nil {
+		return nil, errors.New("policy not found in tenant")
 	}
 	_, err := db.pool.Exec(ctx, `
 		UPDATE endpoint_agent_groups
@@ -294,7 +330,11 @@ func (db *DB) ApplyModulePolicyToTargets(
 	// Load base config from existing policy (if editing) or tenant default policy
 	var baseCfg models.EndpointPolicyConfig
 	if policyID != nil && *policyID != uuid.Nil {
-		if existing, err := db.GetEndpointPolicy(ctx, *policyID); err == nil && existing != nil && existing.PolicyConfig != nil {
+		existing, err := db.GetEndpointPolicy(ctx, *policyID, tenantSlug)
+		if err != nil {
+			return nil, nil, errors.New("policy not found in tenant")
+		}
+		if existing != nil && existing.PolicyConfig != nil {
 			baseCfg = *existing.PolicyConfig
 		}
 	} else {
@@ -315,7 +355,7 @@ func (db *DB) ApplyModulePolicyToTargets(
 		err         error
 	)
 	if policyID != nil && *policyID != uuid.Nil {
-		existing, gErr := db.GetEndpointPolicy(ctx, *policyID)
+		existing, gErr := db.GetEndpointPolicy(ctx, *policyID, tenantSlug)
 		if gErr != nil {
 			return nil, nil, gErr
 		}
