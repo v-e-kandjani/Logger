@@ -283,6 +283,10 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/system/storage/files", h.requireAuth(h.handleStorageFilesList))
 	mux.HandleFunc("/api/v1/system/storage/files/delete", h.requireRootSuperAdmin(h.handleStorageFileDelete))
 	mux.HandleFunc("/api/v1/system/storage/optimize", h.requireRootSuperAdmin(h.handleStorageOptimize))
+	mux.HandleFunc("/api/v1/system/storage/compression-settings", h.requireWriteRootSuperAdmin(h.handleStorageCompressionSettings))
+	mux.HandleFunc("/api/v1/system/storage/compact-history", h.requireWriteRootSuperAdmin(h.handleStorageCompactHistory))
+	mux.HandleFunc("/api/v1/system/storage/recompress-archives", h.requireRootSuperAdmin(h.handleStorageRecompressArchives))
+	mux.HandleFunc("/api/v1/system/storage/reclaim-postgres", h.requireRootSuperAdmin(h.handleStorageReclaimPostgres))
 	mux.HandleFunc("/api/v1/system/storage/prune", h.requireRootSuperAdmin(h.handleStoragePrune))
 	mux.HandleFunc("/api/v1/settings", h.requireWriteRootSuperAdmin(h.handleSettings))
 	mux.HandleFunc("/api/v1/settings/https/status", h.requireAuth(h.handleHTTPSStatus))
@@ -1232,6 +1236,12 @@ func (h *Handler) handleSettings(w http.ResponseWriter, r *http.Request) {
 	if _, ok := settings["archive_interval"]; !ok {
 		settings["archive_interval"] = "hourly"
 	}
+	if _, ok := settings["archive_compression"]; !ok {
+		settings["archive_compression"] = "zstd"
+	}
+	if _, ok := settings["archive_compact_jsonl"]; !ok {
+		settings["archive_compact_jsonl"] = "true"
+	}
 	if _, ok := settings["storage_fifo_threshold_pct"]; !ok {
 		settings["storage_fifo_threshold_pct"] = "85"
 	}
@@ -1654,7 +1664,8 @@ func (h *Handler) handleDownloadArchive(w http.ResponseWriter, r *http.Request) 
 			} else if fileExists(arch.ArchivePath + ".tst") {
 				targetPath = arch.ArchivePath + ".tst"
 			} else {
-				manifestTst := strings.TrimSuffix(arch.ArchivePath, "_evidence.log.gz") + "_manifest.json.tst"
+				baseEv := strings.TrimSuffix(strings.TrimSuffix(arch.ArchivePath, "_evidence.log.zst"), "_evidence.log.gz")
+				manifestTst := baseEv + "_manifest.json.tst"
 				if fileExists(manifestTst) {
 					targetPath = manifestTst
 				}
@@ -1676,6 +1687,12 @@ func (h *Handler) handleDownloadArchive(w http.ResponseWriter, r *http.Request) 
 	case "hash":
 		targetPath := arch.ArchivePath + ".sha256"
 		if !fileExists(targetPath) {
+			alt := strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(arch.ArchivePath, ".jsonl.zst"), ".jsonl.gz"), ".zst") + ".sha256"
+			if fileExists(alt) {
+				targetPath = alt
+			}
+		}
+		if !fileExists(targetPath) {
 			http.Error(w, "hash file does not exist", http.StatusNotFound)
 			return
 		}
@@ -1694,12 +1711,20 @@ func (h *Handler) handleDownloadArchive(w http.ResponseWriter, r *http.Request) 
 			http.Error(w, "archive file not found on disk", http.StatusNotFound)
 			return
 		}
+		isZst := strings.HasSuffix(strings.ToLower(targetPath), ".zst")
 		dlName := arch.ArchiveName
-		if !strings.HasSuffix(dlName, ".gz") {
-			dlName += ".jsonl.gz"
+		if isZst {
+			if !strings.HasSuffix(strings.ToLower(dlName), ".zst") {
+				dlName = strings.TrimSuffix(dlName, ".jsonl.gz") + ".jsonl.zst"
+			}
+			w.Header().Set("Content-Type", "application/zstd")
+		} else {
+			if !strings.HasSuffix(strings.ToLower(dlName), ".gz") {
+				dlName += ".jsonl.gz"
+			}
+			w.Header().Set("Content-Type", "application/gzip")
 		}
 		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s\"", dlName))
-		w.Header().Set("Content-Type", "application/gzip")
 		http.ServeFile(w, r, targetPath)
 		return
 	}
@@ -1720,9 +1745,22 @@ func (h *Handler) serveArchiveBundleZip(w http.ResponseWriter, r *http.Request, 
 	zw := zip.NewWriter(w)
 	defer zw.Close()
 
+	isZst := strings.HasSuffix(strings.ToLower(arch.ArchivePath), ".zst")
 	archiveDlName := arch.ArchiveName
-	if !strings.HasSuffix(archiveDlName, ".gz") {
+	if isZst {
+		if !strings.HasSuffix(strings.ToLower(archiveDlName), ".zst") {
+			archiveDlName = strings.TrimSuffix(archiveDlName, ".jsonl.gz") + ".jsonl.zst"
+		}
+	} else if !strings.HasSuffix(strings.ToLower(archiveDlName), ".gz") {
 		archiveDlName += ".jsonl.gz"
+	}
+
+	hashDiskPath := arch.ArchivePath + ".sha256"
+	if !fileExists(hashDiskPath) {
+		alt := strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(arch.ArchivePath, ".jsonl.zst"), ".jsonl.gz"), ".zst") + ".sha256"
+		if fileExists(alt) {
+			hashDiskPath = alt
+		}
 	}
 
 	filesToBundle := []struct {
@@ -1730,7 +1768,7 @@ func (h *Handler) serveArchiveBundleZip(w http.ResponseWriter, r *http.Request, 
 		zipName  string
 	}{
 		{arch.ArchivePath, archiveDlName},
-		{arch.ArchivePath + ".sha256", arch.ArchiveName + ".sha256"},
+		{hashDiskPath, arch.ArchiveName + ".sha256"},
 	}
 
 	// Add evidence token (.zd, .tst)
@@ -1741,7 +1779,8 @@ func (h *Handler) serveArchiveBundleZip(w http.ResponseWriter, r *http.Request, 
 		} else if fileExists(arch.ArchivePath + ".tst") {
 			evidencePath = arch.ArchivePath + ".tst"
 		} else {
-			manifestTst := strings.TrimSuffix(arch.ArchivePath, "_evidence.log.gz") + "_manifest.json.tst"
+			baseEv := strings.TrimSuffix(strings.TrimSuffix(arch.ArchivePath, "_evidence.log.zst"), "_evidence.log.gz")
+			manifestTst := baseEv + "_manifest.json.tst"
 			if fileExists(manifestTst) {
 				evidencePath = manifestTst
 			}
@@ -1755,7 +1794,8 @@ func (h *Handler) serveArchiveBundleZip(w http.ResponseWriter, r *http.Request, 
 	}
 
 	// Add manifest if present
-	manifestFile := strings.TrimSuffix(arch.ArchivePath, "_evidence.log.gz") + "_manifest.json"
+	baseEv := strings.TrimSuffix(strings.TrimSuffix(arch.ArchivePath, "_evidence.log.zst"), "_evidence.log.gz")
+	manifestFile := baseEv + "_manifest.json"
 	if fileExists(manifestFile) {
 		filesToBundle = append(filesToBundle, struct {
 			diskPath string

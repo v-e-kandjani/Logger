@@ -121,3 +121,147 @@ func (c *Client) OptimizeStorage(ctx context.Context) (*StorageOptimizationResul
 	res.DurationMs = time.Since(start).Milliseconds()
 	return res, nil
 }
+
+// HistoricalCompactionResult reports full retroactive compaction results for existing ClickHouse data.
+type HistoricalCompactionResult struct {
+	BytesBefore         uint64   `json:"bytes_before"`
+	BytesAfter          uint64   `json:"bytes_after"`
+	ReclaimedBytes      int64    `json:"reclaimed_bytes"`
+	RatioBefore         float64  `json:"ratio_before"`
+	RatioAfter          float64  `json:"ratio_after"`
+	DedupedRows         uint64   `json:"deduped_rows"`
+	PartitionsCompacted int      `json:"partitions_compacted"`
+	Actions             []string `json:"actions"`
+	DurationMs          int64    `json:"duration_ms"`
+}
+
+// CompactHistoricalData retroactively compresses existing ClickHouse data already stored on disk:
+//  1. Ensures balanced ZSTD(2)/ZSTD(3) codecs & drops legacy duplicate indexes
+//  2. Deduplicates historical rows where message == raw_message (raw_message kept 100% verbatim for 5651)
+//  3. Materializes 7-day cold-tier ZSTD(3) TTL recompression on existing parts
+//  4. Runs throttled partition-by-partition OPTIMIZE TABLE ... FINAL (preserving all log rows)
+//  5. Truncates noisy ClickHouse system.*_log tables
+func (c *Client) CompactHistoricalData(ctx context.Context, onProgress func(stage string, pct int, msg string)) (*HistoricalCompactionResult, error) {
+	start := time.Now()
+	res := &HistoricalCompactionResult{Actions: []string{}}
+	if c == nil || c.conn == nil {
+		return res, fmt.Errorf("clickhouse client unavailable")
+	}
+	report := func(stage string, pct int, msg string) {
+		if onProgress != nil {
+			onProgress(stage, pct, msg)
+		}
+	}
+
+	report("init", 5, "Measuring baseline ClickHouse footprint...")
+	if before, err := c.GetStorageStats(ctx); err == nil && before != nil {
+		res.BytesBefore = before.TotalBytesOnDisk
+		res.RatioBefore = before.CompressionRatio
+	}
+
+	db := c.Database()
+
+	// 1. Apply schema/index/TTL baseline optimizations first
+	report("schema", 15, "Applying balanced ZSTD(2)/ZSTD(3) codecs and index tuning...")
+	if optRes, err := c.OptimizeStorage(ctx); err == nil && optRes != nil {
+		res.Actions = append(res.Actions, optRes.Actions...)
+	}
+
+	// Ensure hot string columns on existing tables use balanced ZSTD(2) codec for rewritten parts
+	for _, stmt := range []string{
+		fmt.Sprintf("ALTER TABLE %s.syslog_events MODIFY COLUMN message String CODEC(ZSTD(2))", db),
+		fmt.Sprintf("ALTER TABLE %s.syslog_events MODIFY COLUMN raw_message String CODEC(ZSTD(2))", db),
+		fmt.Sprintf("ALTER TABLE %s.syslog_events MODIFY COLUMN structured_data String CODEC(ZSTD(2))", db),
+		fmt.Sprintf("ALTER TABLE %s.endpoint_events MODIFY COLUMN message String CODEC(ZSTD(2))", db),
+		fmt.Sprintf("ALTER TABLE %s.endpoint_events MODIFY COLUMN raw_message String CODEC(ZSTD(2))", db),
+	} {
+		_ = c.conn.Exec(ctx, stmt)
+	}
+
+	// 2. Retroactively deduplicate historical rows where message == raw_message (keep raw_message 100% verbatim!)
+	report("dedup", 30, "Checking historical rows for duplicate message/raw_message...")
+	var dupRows uint64
+	row := c.conn.QueryRow(ctx, fmt.Sprintf(
+		"SELECT count() FROM %s.syslog_events WHERE message != '' AND message = raw_message", db,
+	))
+	_ = row.Scan(&dupRows)
+	if dupRows > 0 {
+		report("dedup", 40, fmt.Sprintf("Deduplicating %d historical rows (raw_message preserved verbatim)...", dupRows))
+		dedupSQL := fmt.Sprintf(
+			"ALTER TABLE %s.syslog_events UPDATE message = '' WHERE message != '' AND message = raw_message SETTINGS mutations_sync = 1",
+			db,
+		)
+		if err := c.conn.Exec(ctx, dedupSQL); err == nil {
+			res.DedupedRows = dupRows
+			res.Actions = append(res.Actions, fmt.Sprintf("Deduplicated %d historical syslog_events rows (removed duplicate message copy while keeping raw_message verbatim)", dupRows))
+		} else {
+			res.Actions = append(res.Actions, fmt.Sprintf("Warning: historical dedup mutation deferred (%v)", err))
+		}
+	}
+
+	// 3. Materialize cold-tier ZSTD(3) TTL on existing parts
+	report("ttl", 55, "Materializing 7-day cold-tier ZSTD(3) TTL recompression on existing parts...")
+	if err := c.conn.Exec(ctx, fmt.Sprintf("ALTER TABLE %s.syslog_events MATERIALIZE TTL SETTINGS mutations_sync = 1", db)); err == nil {
+		res.Actions = append(res.Actions, "Materialized ZSTD(3) cold-tier TTL recompression on existing syslog_events parts")
+	}
+	_ = c.conn.Exec(ctx, fmt.Sprintf("ALTER TABLE %s.endpoint_events MATERIALIZE TTL SETTINGS mutations_sync = 1", db))
+
+	// 4. Throttled partition-by-partition OPTIMIZE TABLE ... FINAL (no DEDUPLICATE so every log event stays intact)
+	report("partitions", 65, "Compacting ClickHouse partitions one by one...")
+	pRows, err := c.conn.Query(ctx, fmt.Sprintf(
+		"SELECT DISTINCT partition FROM system.parts WHERE database = '%s' AND table = 'syslog_events' AND active = 1 ORDER BY partition ASC",
+		db,
+	))
+	var partitions []string
+	if err == nil && pRows != nil {
+		for pRows.Next() {
+			var p string
+			if pRows.Scan(&p) == nil && p != "" {
+				partitions = append(partitions, p)
+			}
+		}
+		pRows.Close()
+	}
+
+	for idx, part := range partitions {
+		if ctx.Err() != nil {
+			break
+		}
+		pct := 65
+		if len(partitions) > 0 {
+			pct = 65 + int(float64(idx+1)/float64(len(partitions))*25.0)
+		}
+		report("partitions", pct, fmt.Sprintf("Compacting partition %s (%d/%d)...", part, idx+1, len(partitions)))
+		optPartSQL := fmt.Sprintf("OPTIMIZE TABLE %s.syslog_events PARTITION '%s' FINAL", db, part)
+		if err := c.conn.Exec(ctx, optPartSQL); err == nil {
+			res.PartitionsCompacted++
+		}
+		// Gentle throttle between partitions so host CPU remains responsive
+		select {
+		case <-ctx.Done():
+		case <-time.After(400 * time.Millisecond):
+		}
+	}
+	if res.PartitionsCompacted > 0 {
+		res.Actions = append(res.Actions, fmt.Sprintf("Rewrote & compacted %d active monthly partition(s) in syslog_events", res.PartitionsCompacted))
+	}
+
+	_ = c.conn.Exec(ctx, fmt.Sprintf("OPTIMIZE TABLE %s.events_1m FINAL", db))
+	_ = c.conn.Exec(ctx, fmt.Sprintf("OPTIMIZE TABLE %s.endpoint_events FINAL", db))
+
+	// 5. Truncate system log tables to reclaim internal profiler bloat
+	report("system_logs", 93, "Truncating ClickHouse internal system log tables...")
+	for _, sysTbl := range []string{"trace_log", "processors_profile_log", "metric_log", "asynchronous_metric_log", "opentelemetry_span_log", "query_log", "part_log"} {
+		_ = c.conn.Exec(ctx, fmt.Sprintf("TRUNCATE TABLE IF EXISTS system.%s", sysTbl))
+	}
+	res.Actions = append(res.Actions, "Truncated ClickHouse internal system.*_log tables")
+
+	if after, err := c.GetStorageStats(ctx); err == nil && after != nil {
+		res.BytesAfter = after.TotalBytesOnDisk
+		res.RatioAfter = after.CompressionRatio
+	}
+	res.ReclaimedBytes = int64(res.BytesBefore) - int64(res.BytesAfter)
+	res.DurationMs = time.Since(start).Milliseconds()
+	report("done", 100, "ClickHouse historical compaction completed")
+	return res, nil
+}

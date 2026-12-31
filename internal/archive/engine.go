@@ -2,10 +2,8 @@ package archive
 
 import (
 	"archive/zip"
-	"compress/gzip"
 	"context"
 	"encoding/csv"
-	"encoding/json"
 	"fmt"
 	"log"
 	"os"
@@ -64,7 +62,7 @@ func (e *Engine) StartAutoArchiving(ctx context.Context, interval string, schedu
 		ticker := time.NewTicker(30 * time.Second)
 		defer ticker.Stop()
 
-		var lastArchivedHour time.Time
+		var lastArchivedSlice time.Time
 
 		for {
 			select {
@@ -74,18 +72,35 @@ func (e *Engine) StartAutoArchiving(ctx context.Context, interval string, schedu
 			case now := <-ticker.C:
 				utcNow := now.UTC()
 				if utcNow.Minute() == scheduleMinute {
-					currentHour := utcNow.Truncate(time.Hour)
-					prevHour := currentHour.Add(-1 * time.Hour)
+					// Dynamically check configured archive interval (hourly or daily)
+					activeInterval := strings.ToLower(strings.TrimSpace(interval))
+					if cfg := e.GetCompressionSettings(ctx); cfg.Interval != "" {
+						activeInterval = cfg.Interval
+					}
 
-					if !prevHour.Equal(lastArchivedHour) {
-						lastArchivedHour = prevHour
-						sliceStart := prevHour
-						sliceEnd := currentHour
+					var sliceStart, sliceEnd time.Time
+					shouldRun := false
+					if activeInterval == "daily" {
+						if utcNow.Hour() == 0 {
+							todayUTC := time.Date(utcNow.Year(), utcNow.Month(), utcNow.Day(), 0, 0, 0, 0, time.UTC)
+							sliceStart = todayUTC.Add(-24 * time.Hour)
+							sliceEnd = todayUTC
+							shouldRun = !sliceStart.Equal(lastArchivedSlice)
+						}
+					} else {
+						currentHour := utcNow.Truncate(time.Hour)
+						sliceStart = currentHour.Add(-1 * time.Hour)
+						sliceEnd = currentHour
+						shouldRun = !sliceStart.Equal(lastArchivedSlice)
+					}
 
-						log.Printf("[Archive Engine] Triggering scheduled archive for slice: %s to %s",
-							sliceStart.Format("2006-01-02 15:04:05"), sliceEnd.Format("15:04:05"))
+					if shouldRun {
+						lastArchivedSlice = sliceStart
 
-						sliceCtx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+						log.Printf("[Archive Engine] Triggering scheduled %s archive for slice: %s to %s",
+							activeInterval, sliceStart.Format("2006-01-02 15:04:05"), sliceEnd.Format("2006-01-02 15:04:05"))
+
+						sliceCtx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 						
 						// Query all distinct tenants that logged within this hour
 						tenants := []string{"default"}
@@ -149,7 +164,11 @@ func (e *Engine) ReconcilePendingArchives(ctx context.Context) int {
 	for _, a := range pendingList {
 		archivePath := a.ArchivePath
 		if archivePath == "" {
-			archivePath = filepath.Join(e.baseDir, a.ArchiveName+".jsonl.gz")
+			if _, err := os.Stat(filepath.Join(e.baseDir, a.ArchiveName+".jsonl.zst")); err == nil {
+				archivePath = filepath.Join(e.baseDir, a.ArchiveName+".jsonl.zst")
+			} else {
+				archivePath = filepath.Join(e.baseDir, a.ArchiveName+".jsonl.gz")
+			}
 		}
 		if _, err := os.Stat(archivePath); err != nil {
 			// Fallback check 1: BaseDir root
@@ -182,12 +201,14 @@ func (e *Engine) ReconcilePendingArchives(ctx context.Context) int {
 
 		// Check if evidence already exists on disk (.zd, .tst, or manifest.json.tst)
 		evidencePath := ""
+		manifestBase := strings.TrimSuffix(strings.TrimSuffix(archivePath, "_evidence.log.zst"), "_evidence.log.gz")
+		manifestFileBase := strings.TrimSuffix(strings.TrimSuffix(filepath.Base(archivePath), "_evidence.log.zst"), "_evidence.log.gz")
 		candidates := []string{
 			archivePath + ".zd",
 			archivePath + ".tst",
-			strings.TrimSuffix(archivePath, "_evidence.log.gz") + "_manifest.json.tst",
-			filepath.Join(filepath.Dir(archivePath), strings.TrimSuffix(filepath.Base(archivePath), "_evidence.log.gz")+"_manifest.json.tst"),
-			filepath.Join(e.baseDir, a.Tenant, strings.TrimSuffix(filepath.Base(archivePath), "_evidence.log.gz")+"_manifest.json.tst"),
+			manifestBase + "_manifest.json.tst",
+			filepath.Join(filepath.Dir(archivePath), manifestFileBase+"_manifest.json.tst"),
+			filepath.Join(e.baseDir, a.Tenant, manifestFileBase+"_manifest.json.tst"),
 		}
 		for _, cand := range candidates {
 			if fi, err := os.Stat(cand); err == nil && !fi.IsDir() && fi.Size() > 0 {
@@ -237,7 +258,11 @@ func (e *Engine) ReconcileArchiveByID(ctx context.Context, id uuid.UUID) (*model
 	}
 	archivePath := arch.ArchivePath
 	if archivePath == "" {
-		archivePath = filepath.Join(e.baseDir, arch.ArchiveName+".jsonl.gz")
+		if _, err := os.Stat(filepath.Join(e.baseDir, arch.ArchiveName+".jsonl.zst")); err == nil {
+			archivePath = filepath.Join(e.baseDir, arch.ArchiveName+".jsonl.zst")
+		} else {
+			archivePath = filepath.Join(e.baseDir, arch.ArchiveName+".jsonl.gz")
+		}
 	}
 	if _, err := os.Stat(archivePath); err != nil {
 		// Fallback check 1: BaseDir root
@@ -269,12 +294,14 @@ func (e *Engine) ReconcileArchiveByID(ctx context.Context, id uuid.UUID) (*model
 
 	// Check if evidence already exists on disk (.zd, .tst, or manifest.json.tst)
 	evidencePath := ""
+	manifestBase := strings.TrimSuffix(strings.TrimSuffix(archivePath, "_evidence.log.zst"), "_evidence.log.gz")
+	manifestFileBase := strings.TrimSuffix(strings.TrimSuffix(filepath.Base(archivePath), "_evidence.log.zst"), "_evidence.log.gz")
 	candidates := []string{
 		archivePath + ".zd",
 		archivePath + ".tst",
-		strings.TrimSuffix(archivePath, "_evidence.log.gz") + "_manifest.json.tst",
-		filepath.Join(filepath.Dir(archivePath), strings.TrimSuffix(filepath.Base(archivePath), "_evidence.log.gz")+"_manifest.json.tst"),
-		filepath.Join(e.baseDir, arch.Tenant, strings.TrimSuffix(filepath.Base(archivePath), "_evidence.log.gz")+"_manifest.json.tst"),
+		manifestBase + "_manifest.json.tst",
+		filepath.Join(filepath.Dir(archivePath), manifestFileBase+"_manifest.json.tst"),
+		filepath.Join(e.baseDir, arch.Tenant, manifestFileBase+"_manifest.json.tst"),
 	}
 	for _, cand := range candidates {
 		if fi, err := os.Stat(cand); err == nil && !fi.IsDir() && fi.Size() > 0 {
@@ -341,7 +368,9 @@ func (e *Engine) CreateArchiveSliceForTenant(ctx context.Context, tenant string,
 	} else {
 		archiveBaseName = fmt.Sprintf("logs-%s-%s-%s", tenant, start.Format("20060102-150405"), end.Format("150405"))
 	}
-	archiveFilePath := filepath.Join(dirPath, archiveBaseName+".jsonl.gz")
+	compCfg := e.GetCompressionSettings(ctx)
+	ext := ArchiveExtension(compCfg.Format)
+	archiveFilePath := filepath.Join(dirPath, archiveBaseName+ext)
 
 	// Query ClickHouse for records strictly inside bounds, filtered by tenant
 	var query string
@@ -382,13 +411,11 @@ func (e *Engine) CreateArchiveSliceForTenant(ctx context.Context, tenant string,
 	}
 	defer outFile.Close()
 
-	// Deterministic Gzip BestCompression (~10-18% smaller 5651 archives while 100% .jsonl.gz compatible)
-	gw, err := gzip.NewWriterLevel(outFile, gzip.BestCompression)
+	// Deterministic Zstandard (.jsonl.zst, default) or Gzip BestCompression (.jsonl.gz)
+	cw, _, err := NewArchiveCompressor(outFile, compCfg.Format, archiveBaseName+".jsonl", end)
 	if err != nil {
 		return nil, err
 	}
-	gw.Header.Name = archiveBaseName + ".jsonl"
-	gw.Header.ModTime = end // Fixed deterministic modtime
 
 	var recordCount int64
 	for rows.Next() {
@@ -400,24 +427,25 @@ func (e *Engine) CreateArchiveSliceForTenant(ctx context.Context, tenant string,
 			&ev.Hostname, &ev.ApplicationName, &ev.ProcessID, &ev.MessageID, &ev.StructuredData,
 			&ev.Message, &ev.RawMessage, &ev.CollectorNode, &ev.ParserStatus, &ev.IngestionTimestamp,
 		); err != nil {
-			gw.Close()
+			_ = cw.Close()
 			return nil, fmt.Errorf("scanning row: %w", err)
 		}
+		ev.Tenant = tenant
 
-		line, err := json.Marshal(ev)
+		line, err := MarshalArchiveEvent(&ev, compCfg.CompactJSONL)
 		if err != nil {
-			gw.Close()
+			_ = cw.Close()
 			return nil, err
 		}
-		if _, err := gw.Write(append(line, '\n')); err != nil {
-			gw.Close()
+		if _, err := cw.Write(append(line, '\n')); err != nil {
+			_ = cw.Close()
 			return nil, err
 		}
 		recordCount++
 	}
 
-	if err := gw.Close(); err != nil {
-		return nil, fmt.Errorf("closing gzip: %w", err)
+	if err := cw.Close(); err != nil {
+		return nil, fmt.Errorf("closing archive compressor: %w", err)
 	}
 
 	// Compute Cryptographic SHA-256
@@ -428,7 +456,7 @@ func (e *Engine) CreateArchiveSliceForTenant(ctx context.Context, tenant string,
 
 	// Write hash file alongside archive
 	hashFilePath := filepath.Join(dirPath, archiveBaseName+".sha256")
-	_ = os.WriteFile(hashFilePath, []byte(hashVal+"  "+archiveBaseName+".jsonl.gz\n"), 0644)
+	_ = os.WriteFile(hashFilePath, []byte(hashVal+"  "+archiveBaseName+ext+"\n"), 0644)
 
 	fi, _ := outFile.Stat()
 	archiveSize := fi.Size()
@@ -702,22 +730,22 @@ func (e *Engine) CreateCustomRangeArchiveWithProgress(ctx context.Context, opts 
 		cw.Flush()
 		f.Close()
 	} else {
-		// Default to JSONL.GZ (for both "archive" and "bundle" formats)
-		targetDataFilePath = filepath.Join(dirPath, baseName+".jsonl.gz")
+		// Default to compressed JSONL (.jsonl.zst or .jsonl.gz per archive_compression setting)
+		compCfg := e.GetCompressionSettings(ctx)
+		ext := ArchiveExtension(compCfg.Format)
+		targetDataFilePath = filepath.Join(dirPath, baseName+ext)
 		outFile, err := os.Create(targetDataFilePath)
 		if err != nil {
 			notify("FAILED", 0, "Arşiv dosyası oluşturulamadı: "+err.Error(), 0, int64(estimatedCount))
 			return nil, fmt.Errorf("creating archive file: %w", err)
 		}
 
-		gw, err := gzip.NewWriterLevel(outFile, gzip.BestCompression)
+		cw, _, err := NewArchiveCompressor(outFile, compCfg.Format, baseName+".jsonl", opts.End)
 		if err != nil {
 			outFile.Close()
-			notify("FAILED", 0, "Gzip başlatılamadı: "+err.Error(), 0, int64(estimatedCount))
+			notify("FAILED", 0, "Sıkıştırıcı başlatılamadı: "+err.Error(), 0, int64(estimatedCount))
 			return nil, err
 		}
-		gw.Header.Name = baseName + ".jsonl"
-		gw.Header.ModTime = opts.End
 
 		for rows.Next() {
 			var ev models.LogEvent
@@ -728,23 +756,24 @@ func (e *Engine) CreateCustomRangeArchiveWithProgress(ctx context.Context, opts 
 				&ev.Hostname, &ev.ApplicationName, &ev.ProcessID, &ev.MessageID, &ev.StructuredData,
 				&ev.Message, &ev.RawMessage, &ev.CollectorNode, &ev.ParserStatus, &ev.IngestionTimestamp,
 			); err != nil {
-				gw.Close()
+				_ = cw.Close()
 				outFile.Close()
 				notify("FAILED", 0, "Log satırı okunamadı: "+err.Error(), recordCount, int64(estimatedCount))
 				return nil, fmt.Errorf("scanning row: %w", err)
 			}
+			ev.Tenant = tenantScope
 
-			line, err := json.Marshal(ev)
+			line, err := MarshalArchiveEvent(&ev, compCfg.CompactJSONL)
 			if err != nil {
-				gw.Close()
+				_ = cw.Close()
 				outFile.Close()
 				notify("FAILED", 0, "JSON serileştirme hatası: "+err.Error(), recordCount, int64(estimatedCount))
 				return nil, err
 			}
-			if _, err := gw.Write(append(line, '\n')); err != nil {
-				gw.Close()
+			if _, err := cw.Write(append(line, '\n')); err != nil {
+				_ = cw.Close()
 				outFile.Close()
-				notify("FAILED", 0, "Gzip yazma hatası: "+err.Error(), recordCount, int64(estimatedCount))
+				notify("FAILED", 0, "Sıkıştırma yazma hatası: "+err.Error(), recordCount, int64(estimatedCount))
 				return nil, err
 			}
 			recordCount++
@@ -761,7 +790,7 @@ func (e *Engine) CreateCustomRangeArchiveWithProgress(ctx context.Context, opts 
 				lastNotifyTime = time.Now()
 			}
 		}
-		gw.Close()
+		_ = cw.Close()
 		outFile.Close()
 	}
 

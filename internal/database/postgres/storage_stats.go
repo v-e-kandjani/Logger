@@ -24,12 +24,25 @@ type ArchiveCoverage5651 struct {
 
 // PGPruneResult summarizes rows pruned from bounded operational tables.
 type PGPruneResult struct {
-	TasksDeleted      int64 `json:"tasks_deleted"`
-	SessionsDeleted   int64 `json:"sessions_deleted"`
-	FIMEventsPruned   int64 `json:"fim_events_pruned"`
-	USBEventsPruned   int64 `json:"usb_events_pruned"`
-	NetConnsPruned    int64 `json:"net_conns_pruned"`
-	DNSQueriesPruned  int64 `json:"dns_queries_pruned"`
+	TasksDeleted         int64 `json:"tasks_deleted"`
+	SessionsDeleted      int64 `json:"sessions_deleted"`
+	FIMEventsPruned      int64 `json:"fim_events_pruned"`
+	USBEventsPruned      int64 `json:"usb_events_pruned"`
+	NetConnsPruned       int64 `json:"net_conns_pruned"`
+	DNSQueriesPruned     int64 `json:"dns_queries_pruned"`
+	SIEMAlertsPruned     int64 `json:"siem_alerts_pruned"`
+	SIEMEvidenceTrimmed  int64 `json:"siem_evidence_trimmed"`
+}
+
+// PGReclaimResult reports PostgreSQL pruning + VACUUM physical disk reclamation results.
+type PGReclaimResult struct {
+	BytesBefore    uint64        `json:"bytes_before"`
+	BytesAfter     uint64        `json:"bytes_after"`
+	ReclaimedBytes int64         `json:"reclaimed_bytes"`
+	VacuumMode     string        `json:"vacuum_mode"`
+	Pruned         PGPruneResult `json:"pruned"`
+	Actions        []string      `json:"actions"`
+	DurationMs     int64         `json:"duration_ms"`
 }
 
 // GetArchiveCoverage5651 counts distinct days and total bytes of sealed 5651 archives.
@@ -60,6 +73,21 @@ func (db *DB) DeleteArchiveByPath(ctx context.Context, fullPath string) {
 		return
 	}
 	_, _ = db.pool.Exec(ctx, `DELETE FROM log_archives WHERE archive_path = $1`, fullPath)
+}
+
+// UpdateArchiveCompressionMetadata updates archive path, compressed byte size, and SHA-256 after safe recompression.
+func (db *DB) UpdateArchiveCompressionMetadata(ctx context.Context, id string, newPath string, newSize int64, newHash string) error {
+	if db == nil || db.pool == nil {
+		return nil
+	}
+	_, err := db.pool.Exec(ctx, `
+		UPDATE log_archives
+		SET archive_path = $2,
+		    archive_size = $3,
+		    hash_value = $4
+		WHERE id = $1
+	`, id, newPath, newSize, newHash)
+	return err
 }
 
 // DeleteSupportBundleByPath removes matching support_bundles metadata rows when a diagnostic tar.gz is deleted.
@@ -167,4 +195,94 @@ func (db *DB) PruneOperationalTables(ctx context.Context, taskDays, sessionDays,
 	}
 
 	return res, nil
+}
+
+// ReclaimPostgresStorage prunes expired operational telemetry & resolved SIEM alerts,
+// trims oversized alert evidence payloads, and runs VACUUM (or VACUUM FULL) to return freed pages to the OS.
+func (db *DB) ReclaimPostgresStorage(ctx context.Context, siemResolvedDays int, deepVacuumFull bool) (*PGReclaimResult, error) {
+	start := time.Now()
+	out := &PGReclaimResult{
+		VacuumMode: "VACUUM ANALYZE",
+		Actions:    []string{},
+	}
+	if db == nil || db.pool == nil {
+		return out, fmt.Errorf("postgres unavailable")
+	}
+	if siemResolvedDays <= 0 {
+		siemResolvedDays = 30
+	}
+
+	out.BytesBefore, _, _ = db.GetStorageBreakdown(ctx)
+
+	pruned, _ := db.PruneOperationalTables(ctx, 30, 90, 180)
+
+	// Prune old resolved/closed/ignored SIEM alerts beyond retention window
+	if tag, err := db.pool.Exec(ctx, fmt.Sprintf(`
+		DELETE FROM siem_alerts
+		WHERE status IN ('RESOLVED', 'CLOSED', 'IGNORED')
+		  AND last_seen < NOW() - INTERVAL '%d days'
+	`, siemResolvedDays)); err == nil {
+		pruned.SIEMAlertsPruned = tag.RowsAffected()
+	}
+
+	// Cap oversized evidence_logs JSON arrays (> 5 entries) on alerts older than 3 days to curb TOAST bloat
+	if tag, err := db.pool.Exec(ctx, `
+		UPDATE siem_alerts
+		SET evidence_logs = (
+			SELECT jsonb_agg(elem)
+			FROM (
+				SELECT elem
+				FROM jsonb_array_elements(evidence_logs::jsonb) WITH ORDINALITY AS t(elem, ord)
+				WHERE ord <= 5
+			) sub
+		)::text
+		WHERE last_seen < NOW() - INTERVAL '3 days'
+		  AND evidence_logs IS NOT NULL
+		  AND length(evidence_logs) > 4096
+		  AND left(ltrim(evidence_logs), 1) = '['
+	`); err == nil {
+		pruned.SIEMEvidenceTrimmed = tag.RowsAffected()
+	}
+
+	out.Pruned = pruned
+	if pruned.NetConnsPruned > 0 || pruned.DNSQueriesPruned > 0 {
+		out.Actions = append(out.Actions, fmt.Sprintf("Pruned %d network flows & %d DNS queries (>14d)", pruned.NetConnsPruned, pruned.DNSQueriesPruned))
+	}
+	if pruned.SIEMAlertsPruned > 0 {
+		out.Actions = append(out.Actions, fmt.Sprintf("Pruned %d resolved/closed SIEM alerts (>%dd)", pruned.SIEMAlertsPruned, siemResolvedDays))
+	}
+	if pruned.SIEMEvidenceTrimmed > 0 {
+		out.Actions = append(out.Actions, fmt.Sprintf("Trimmed oversized evidence_logs on %d historical SIEM alerts", pruned.SIEMEvidenceTrimmed))
+	}
+
+	tables := []string{
+		"siem_alerts",
+		"endpoint_network_connections",
+		"endpoint_dns_queries",
+		"endpoint_vulnerability_findings",
+		"endpoint_fim_events",
+		"endpoint_usb_events",
+		"endpoint_tasks",
+		"log_archives",
+	}
+	vacCmd := "VACUUM (ANALYZE)"
+	if deepVacuumFull {
+		vacCmd = "VACUUM (FULL, ANALYZE)"
+		out.VacuumMode = "VACUUM FULL ANALYZE"
+	}
+	vacuumed := 0
+	for _, tbl := range tables {
+		if ctx.Err() != nil {
+			break
+		}
+		if _, err := db.pool.Exec(ctx, fmt.Sprintf("%s %s", vacCmd, tbl)); err == nil {
+			vacuumed++
+		}
+	}
+	out.Actions = append(out.Actions, fmt.Sprintf("Ran %s on %d PostgreSQL table(s)", out.VacuumMode, vacuumed))
+
+	out.BytesAfter, _, _ = db.GetStorageBreakdown(ctx)
+	out.ReclaimedBytes = int64(out.BytesBefore) - int64(out.BytesAfter)
+	out.DurationMs = time.Since(start).Milliseconds()
+	return out, nil
 }

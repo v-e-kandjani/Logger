@@ -1,7 +1,6 @@
 package archive
 
 import (
-	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -11,6 +10,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -93,23 +93,38 @@ func (s *EvidenceSealer) ProcessJob(ctx context.Context, job *models.ArchiveJob)
 	// Stage 1: BUILDING
 	_ = s.db.UpdateArchiveJobState(ctx, job.ID, "BUILDING", "Extracting raw logs for window "+job.PeriodStart.Format(time.RFC3339))
 
+	compFmt := CompressionZstd
+	if s.db != nil {
+		if settings, sErr := s.db.GetSettings(ctx); sErr == nil && settings != nil {
+			if v := strings.ToLower(strings.TrimSpace(settings["archive_compression"])); v == CompressionGzip || v == CompressionZstd {
+				compFmt = v
+			}
+		}
+	}
+	extSuffix := ".zst"
+	if compFmt == CompressionGzip {
+		extSuffix = ".gz"
+	}
+
 	timeStr := job.PeriodStart.UTC().Format("2006-01-02_15-00-00")
-	payloadFilename := fmt.Sprintf("%s_%s_evidence.log.gz", tenant, timeStr)
+	payloadFilename := fmt.Sprintf("%s_%s_evidence.log%s", tenant, timeStr, extSuffix)
 	payloadPath := filepath.Join(tenantDir, payloadFilename)
 
-	// 2. Extract and compress raw evidence records (BestCompression for smaller 5651 legal archives)
+	// 2. Extract and compress raw evidence records (Zstd default or Gzip BestCompression)
 	payloadFile, err := os.Create(payloadPath)
 	if err != nil {
 		_ = s.db.UpdateArchiveJobState(ctx, job.ID, "FAILED", err.Error())
 		return nil, fmt.Errorf("failed to create archive payload file: %w", err)
 	}
 
-	gzWriter, gzErr := gzip.NewWriterLevel(payloadFile, gzip.BestCompression)
-	if gzErr != nil {
-		gzWriter = gzip.NewWriter(payloadFile)
+	compWriter, _, cwErr := NewArchiveCompressor(payloadFile, compFmt, fmt.Sprintf("%s_%s_evidence.log", tenant, timeStr), job.PeriodEnd)
+	if cwErr != nil {
+		_ = payloadFile.Close()
+		_ = s.db.UpdateArchiveJobState(ctx, job.ID, "FAILED", cwErr.Error())
+		return nil, cwErr
 	}
 	hasher := sha256.New()
-	multiWriter := io.MultiWriter(gzWriter, hasher)
+	multiWriter := io.MultiWriter(compWriter, hasher)
 
 	var recordCount int64
 	var rawBytesCount int64
@@ -140,7 +155,7 @@ func (s *EvidenceSealer) ProcessJob(ctx context.Context, job *models.ArchiveJob)
 		log.Printf("[ArchiveSealer] Query failed or empty, creating zero-event manifest: %v", err)
 	}
 
-	_ = gzWriter.Close()
+	_ = compWriter.Close()
 	_ = payloadFile.Close()
 
 	payloadFileInfo, _ := os.Stat(payloadPath)

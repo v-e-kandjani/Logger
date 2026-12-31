@@ -95,6 +95,198 @@
             recalcStorageWhatIf();
         } else if (tab === 'pg') {
             window.loadStorageArtifactFiles();
+        } else if (tab === 'compress') {
+            window.loadStorageCompressionSettings();
+            window.pollClickHouseCompactionStatus();
+        }
+    };
+
+    let chCompactPollTimer = null;
+
+    window.loadStorageCompressionSettings = async function () {
+        try {
+            const res = await fetch('/api/v1/system/storage/compression-settings');
+            if (!res.ok) return;
+            const cfg = await res.json();
+            const fmtEl = document.getElementById('comp-archive-format');
+            const intEl = document.getElementById('comp-archive-interval');
+            const cmpEl = document.getElementById('comp-archive-compact');
+            if (fmtEl && cfg.archive_compression) fmtEl.value = cfg.archive_compression;
+            if (intEl && cfg.archive_interval) intEl.value = cfg.archive_interval;
+            if (cmpEl && typeof cfg.archive_compact_jsonl === 'boolean') cmpEl.checked = cfg.archive_compact_jsonl;
+        } catch (e) {
+            console.error('Failed loading compression settings:', e);
+        }
+    };
+
+    window.saveStorageCompressionSettings = async function () {
+        const btn = document.getElementById('btn-save-comp-settings');
+        if (btn) btn.disabled = true;
+        try {
+            const payload = {
+                archive_compression: document.getElementById('comp-archive-format')?.value || 'zstd',
+                archive_interval: document.getElementById('comp-archive-interval')?.value || 'hourly',
+                archive_compact_jsonl: !!document.getElementById('comp-archive-compact')?.checked
+            };
+            const res = await fetch('/api/v1/system/storage/compression-settings', {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+            const msg = tr('cap_comp_saved', 'Arşiv sıkıştırma ayarları kaydedildi.');
+            if (typeof showToast === 'function') showToast(msg, 'success');
+        } catch (e) {
+            if (typeof showToast === 'function') showToast(e.message, 'error');
+            else alert(e.message);
+        } finally {
+            if (btn) btn.disabled = false;
+        }
+    };
+
+    function renderCHCompactStatus(st) {
+        if (!st) return;
+        const wrap = document.getElementById('comp-ch-progress-wrap');
+        const msgEl = document.getElementById('comp-ch-progress-msg');
+        const pctEl = document.getElementById('comp-ch-progress-pct');
+        const barEl = document.getElementById('comp-ch-progress-bar');
+        const resEl = document.getElementById('comp-ch-result');
+        const btn = document.getElementById('btn-compact-ch-history');
+
+        if (st.state === 'running') {
+            if (wrap) wrap.style.display = 'block';
+            if (msgEl) msgEl.textContent = st.message || st.stage || '...';
+            if (pctEl) pctEl.textContent = `${st.percent || 0}%`;
+            if (barEl) barEl.style.width = `${st.percent || 0}%`;
+            if (btn) btn.disabled = true;
+        } else if (st.state === 'completed') {
+            if (wrap) wrap.style.display = 'block';
+            if (msgEl) msgEl.textContent = tr('cap_comp_done_lbl', 'Tamamlandı');
+            if (pctEl) pctEl.textContent = '100%';
+            if (barEl) barEl.style.width = '100%';
+            if (btn) btn.disabled = false;
+            if (resEl && st.result) {
+                const r = st.result;
+                const saved = r.reclaimed_bytes > 0 ? fmtBytes(r.reclaimed_bytes) : '0 B';
+                resEl.style.color = '#34d399';
+                resEl.textContent = `${fmtBytes(r.bytes_before)} → ${fmtBytes(r.bytes_after)} (-${saved}, ${r.partitions_compacted || 0} part, ${fmtCount(r.deduped_rows || 0)} dedup)`;
+            }
+        } else if (st.state === 'failed') {
+            if (btn) btn.disabled = false;
+            if (resEl) {
+                resEl.style.color = '#f87171';
+                resEl.textContent = st.error || 'Failed';
+            }
+        }
+    }
+
+    window.pollClickHouseCompactionStatus = async function () {
+        try {
+            const res = await fetch('/api/v1/system/storage/compact-history');
+            if (!res.ok) return;
+            const st = await res.json();
+            renderCHCompactStatus(st);
+            if (st.state === 'running') {
+                if (!chCompactPollTimer) {
+                    chCompactPollTimer = setInterval(window.pollClickHouseCompactionStatus, 2500);
+                }
+            } else {
+                if (chCompactPollTimer) {
+                    clearInterval(chCompactPollTimer);
+                    chCompactPollTimer = null;
+                    window.loadStorageCapacityPlanner();
+                }
+            }
+        } catch (e) {
+            console.error('Failed polling CH compaction status:', e);
+        }
+    };
+
+    window.runClickHouseHistoricalCompact = async function () {
+        const msg = tr('cap_confirm_retro_ch', 'Mevcut ClickHouse geçmiş kayıtları çift message alanından arındırılıp ZSTD(3) ile yeniden sıkıştırılsın mı? (Arka planda kademeli çalışır, 5651 raw_message korunur.)');
+        if (!confirm(msg)) return;
+        const btn = document.getElementById('btn-compact-ch-history');
+        if (btn) btn.disabled = true;
+        try {
+            const res = await fetch('/api/v1/system/storage/compact-history', { method: 'POST' });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok && res.status !== 409) throw new Error(data.error || `HTTP ${res.status}`);
+            renderCHCompactStatus(data.status || data);
+            if (!chCompactPollTimer) {
+                chCompactPollTimer = setInterval(window.pollClickHouseCompactionStatus, 2500);
+            }
+            if (typeof showToast === 'function') showToast(tr('cap_retro_ch_started', 'ClickHouse geçmiş sıkıştırma görevi başlatıldı.'), 'info');
+        } catch (e) {
+            if (btn) btn.disabled = false;
+            if (typeof showToast === 'function') showToast(e.message, 'error');
+            else alert(e.message);
+        }
+    };
+
+    window.runRecompressExistingArchives = async function () {
+        const allowReseal = !!document.getElementById('comp-arch-allow-reseal')?.checked;
+        const compactJSONL = !!document.getElementById('comp-archive-compact')?.checked;
+        const confirmMsg = allowReseal
+            ? tr('cap_confirm_retro_arch_reseal', 'DİKKAT: Gerçek KamuSM (.zd) mühürlü eski arşivler de .jsonl.zst olarak sıkıştırılıp BUGÜNÜN zaman damgasıyla yeniden mühürlenecek. Devam edilsin mi?')
+            : tr('cap_confirm_retro_arch', 'Mühürsüz/test eski .gz arşivler .jsonl.zst formatına sıkıştırılsın mı? (Gerçek KamuSM .zd mühürlü arşivler dokunulmadan korunur.)');
+        if (!confirm(confirmMsg)) return;
+        const btn = document.getElementById('btn-recompress-archives');
+        const resEl = document.getElementById('comp-arch-result');
+        if (btn) btn.disabled = true;
+        if (resEl) { resEl.style.color = 'var(--text-muted)'; resEl.textContent = tr('cap_optimizing', 'Sıkıştırılıyor...'); }
+        try {
+            const res = await fetch('/api/v1/system/storage/recompress-archives', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ allow_reseal: allowReseal, compact_jsonl: compactJSONL })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+            if (resEl) {
+                resEl.style.color = '#34d399';
+                resEl.textContent = `${data.recompressed_count || 0} → .zst (-${fmtBytes(Math.max(0, data.reclaimed_bytes || 0))}), ${data.skipped_sealed_count || 0} .zd ${tr('cap_protected_lbl', 'korundu')}`;
+            }
+            if (typeof showToast === 'function') showToast((data.actions || []).join(' • ') || tr('cap_comp_done_lbl', 'Tamamlandı'), 'success');
+            await window.loadStorageCapacityPlanner();
+            await window.loadStorageArtifactFiles();
+        } catch (e) {
+            if (resEl) { resEl.style.color = '#f87171'; resEl.textContent = e.message; }
+            if (typeof showToast === 'function') showToast(e.message, 'error');
+        } finally {
+            if (btn) btn.disabled = false;
+        }
+    };
+
+    window.runReclaimPostgresStorage = async function () {
+        const deepFull = !!document.getElementById('comp-pg-vacuum-full')?.checked;
+        const confirmMsg = deepFull
+            ? tr('cap_confirm_pg_full', 'Eski telemetri kayıtları silinip VACUUM FULL çalıştırılsın mı? (Tablolar kısa süreliğine kilitlenir ancak disk alanı işletim sistemine anında iade edilir.)')
+            : tr('cap_confirm_pg_std', 'Eski ağ/DNS kayıtları (>14g), kapatılmış SIEM alarmları (>30g) temizlenip VACUUM ANALYZE çalıştırılsın mı?');
+        if (!confirm(confirmMsg)) return;
+        const btn = document.getElementById('btn-reclaim-pg');
+        const resEl = document.getElementById('comp-pg-result');
+        if (btn) btn.disabled = true;
+        if (resEl) { resEl.style.color = 'var(--text-muted)'; resEl.textContent = tr('cap_optimizing', 'Temizleniyor...'); }
+        try {
+            const res = await fetch('/api/v1/system/storage/reclaim-postgres', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ siem_resolved_days: 30, deep_vacuum_full: deepFull })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+            if (resEl) {
+                resEl.style.color = '#34d399';
+                resEl.textContent = `${fmtBytes(data.bytes_before)} → ${fmtBytes(data.bytes_after)} (-${fmtBytes(Math.max(0, data.reclaimed_bytes || 0))}, ${data.vacuum_mode})`;
+            }
+            if (typeof showToast === 'function') showToast((data.actions || []).join(' • ') || tr('cap_comp_done_lbl', 'Tamamlandı'), 'success');
+            await window.loadStorageCapacityPlanner();
+        } catch (e) {
+            if (resEl) { resEl.style.color = '#f87171'; resEl.textContent = e.message; }
+            if (typeof showToast === 'function') showToast(e.message, 'error');
+        } finally {
+            if (btn) btn.disabled = false;
         }
     };
 
