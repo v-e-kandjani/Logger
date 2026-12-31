@@ -144,8 +144,8 @@
             expSubEl.textContent = p.expires_at ? p.expires_at.split('T')[0] : (p.max_agents > 0 ? `Max ${p.max_agents} agents` : 'Ed25519 Offline');
         }
 
-        const fpEl = document.getElementById('lic-machine-id');
-        if (fpEl) fpEl.textContent = p.machine_id || '-';
+        const modsCntEl = document.getElementById('lic-stat-modules-count');
+        if (modsCntEl) modsCntEl.textContent = `${effSet.size} / ${(p.catalog || []).length}`;
 
         // Sync Deployment Mode & Offline Request Form
         const modeSel = document.getElementById('lic-deploy-mode');

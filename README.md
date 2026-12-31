@@ -264,6 +264,9 @@ curl -O -J "http://localhost:8080/api/v1/archives/download?id=<ARCHIVE_ID>&type=
 - 🌐 [**Network Architecture & Port Specifications**](docs/PORT_SPECIFICATIONS.md) — Complete port matrix, database loopback isolation (PostgreSQL 5432 & ClickHouse 8123/9000), edge proxy daemon WAN egress, and firewall setup.
 - 🚀 [**Upgrade & Zero-Data-Loss Maintenance Guide**](UPGRADE.md) — 1-click web upgrades, automated pre-upgrade database snapshots, and rollback instructions.
 
+- **v1.15.2** (Hardware-Free Portable Offline Licenses):
+  - Removed Machine ID locking and UI fields from both **Offline License Studio** (`cmd/logseal-license-studio/ui.html`) and **LogSeal License & Modules** (`web/templates/index.html`, `web/static/js/license.js`, `internal/license/license.go`) so offline Ed25519 licenses remain portable across servers, containers, and disaster recovery migrations.
+
 - **v1.15.1** (Standalone Offline License Studio — Visual Modular License Maker App):
   - **Air-Gapped License Studio (`cmd/logseal-license-studio/main.go`, `cmd/logseal-license-studio/ui.html`, `cmd/logseal-license-studio/main_test.go`)**: Built a self-contained, zero-dependency local web application (`make license-studio` / `go run ./cmd/logseal-license-studio` on `http://127.0.0.1:8099`) for visually creating, signing, and verifying offline Ed25519 `.lic` keys. Features interactive module toggle cards with bundle presets, `.req` customer request import, MSSP vs Single-Customer (+ Sub-Company) mode selection, keypair management (`license-keys/`), local issued license ledger, and TR/EN interface.
 

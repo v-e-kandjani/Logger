@@ -253,6 +253,9 @@ Valtrivo LogSeal platformunu en son sürüme güncellemek için iki yöntem mevc
 - 🌐 [**Ağ Mimarisi ve Port Gereksinimleri**](docs/PORT_SPECIFICATIONS.tr.md) — Tam port matrisi, veritabanı loopback izolasyonu (PostgreSQL 5432 & ClickHouse 8123/9000), edge proxy daemon WAN çıkışı ve firewall kurulumu.
 - 🚀 [**Yükseltme ve Sıfır Veri Kaybı Bakım Kılavuzu**](UPGRADE.md) — Tek tıkla web güncellemeleri, otomatik yükseltme öncesi veritabanı anlık görüntüleri ve geri alma yönergeleri.
 
+- **v1.15.2** (Makine ID Kilitsiz Taşınabilir Offline Lisanslar):
+  - Makine ID kilidi ve form alanları hem **Offline Lisans Stüdyosu** (`cmd/logseal-license-studio/ui.html`) hem de **LogSeal Lisans & Modüller** ekranından (`web/templates/index.html`, `web/static/js/license.js`, `internal/license/license.go`) kaldırıldı; böylece offline Ed25519 lisansları donanım bağımsız çalışır.
+
 - **v1.15.1** (Bağımsız Offline Lisans Stüdyosu — Görsel Modül Seçimli Lisans Üretim Uygulaması):
   - **Air-Gapped Lisans Stüdyosu (`cmd/logseal-license-studio/main.go`, `cmd/logseal-license-studio/ui.html`, `cmd/logseal-license-studio/main_test.go`)**: Yerel iş istasyonunda tamamen çevrimdışı çalışan (`make license-studio` / `http://127.0.0.1:8099`) tek ikili görsel lisans üretim ve doğrulama uygulaması geliştirildi. Etkileşimli modül seçim kartları, hazır paket şablonları, `.req` müşteri isteği içe aktarma, MSSP / Tek Müşteri (+ Alt Şirket) modu, anahtar çifti yönetimi (`license-keys/`), üretilen lisans defteri ve TR/EN arayüz desteği sunar.
 

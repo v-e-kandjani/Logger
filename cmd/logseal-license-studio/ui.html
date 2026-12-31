@@ -227,7 +227,7 @@
             <div class="panel" style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 14px 18px;">
                 <div>
                     <h2 style="font-size: 13.5px;" data-i18n="req_import_title">Import Customer Offline Request (.req)</h2>
-                    <div style="font-size: 11.5px; color: var(--muted);" data-i18n="req_import_sub">Optional: upload a logseal-license-request.req exported from the customer's LogSeal UI to auto-fill Machine ID, mode, and modules.</div>
+                    <div style="font-size: 11.5px; color: var(--muted);" data-i18n="req_import_sub">Optional: upload a logseal-license-request.req exported from the customer's LogSeal UI to auto-fill deployment mode, customer, and modules.</div>
                 </div>
                 <input type="file" id="req-file-input" accept=".req,.json" onchange="importRequestFile(this)" style="width: auto; font-size: 12px;">
             </div>
@@ -251,10 +251,6 @@
                     <div id="f-subcompany-wrap">
                         <label class="field-lbl" data-i18n="lbl_subcompany">Sub-Company / Subsidiary</label>
                         <input type="text" id="f-subcompany" placeholder="Acme Logistics Ltd">
-                    </div>
-                    <div>
-                        <label class="field-lbl" data-i18n="lbl_machine">Machine Fingerprint (Machine ID)</label>
-                        <input type="text" id="f-machine" class="mono" value="*" placeholder="* (Portable) or ABCD1234-...">
                     </div>
                     <div>
                         <label class="field-lbl" data-i18n="lbl_validity">Validity Duration</label>
@@ -343,16 +339,12 @@
         <section id="pane-verify" class="tab-pane">
             <div class="panel">
                 <h2 data-i18n="verify_title">Verify &amp; Inspect Offline License</h2>
-                <p class="sub" data-i18n="verify_sub">Upload or paste any LOGSEAL-V1 license key to verify its cryptographic signature, machine binding, expiration, and licensed modules.</p>
+                <p class="sub" data-i18n="verify_sub">Upload or paste any LOGSEAL-V1 license key to verify its cryptographic signature, expiration, and licensed modules.</p>
                 <div style="margin-bottom: 10px;">
                     <input type="file" accept=".lic,.txt" onchange="loadVerifyFile(this)" style="width: auto; font-size: 12px;">
                 </div>
                 <textarea id="v-key" rows="5" class="mono" placeholder="-----BEGIN LOGSEAL LICENSE-----&#10;LOGSEAL-V1...&#10;-----END LOGSEAL LICENSE-----"></textarea>
                 <div class="form-grid" style="margin-top: 12px;">
-                    <div>
-                        <label class="field-lbl" data-i18n="v_lbl_machine">Check Machine ID (Optional)</label>
-                        <input type="text" id="v-machine" class="mono" placeholder="Leave blank to skip host check">
-                    </div>
                     <div>
                         <label class="field-lbl" data-i18n="v_lbl_pub">Custom Public Key Hex (Optional)</label>
                         <input type="text" id="v-pub" class="mono" placeholder="Defaults to studio public key">
@@ -411,7 +403,7 @@
                 tab_verify: "Verify / Inspect License",
                 tab_ledger: "Issued Licenses Ledger",
                 req_import_title: "Import Customer Offline Request (.req)",
-                req_import_sub: "Optional: upload a logseal-license-request.req exported from the customer's LogSeal UI to auto-fill Machine ID, mode, and modules.",
+                req_import_sub: "Optional: upload a logseal-license-request.req exported from the customer's LogSeal UI to auto-fill deployment mode, customer, and modules.",
                 sec_customer_title: "Customer, Deployment Mode & Quotas",
                 sec_customer_sub: "Choose whether this license activates an MSSP Multi-Tenant platform or a dedicated Single-Customer installation for a specific sub-company.",
                 lbl_mode: "Deployment Mode",
@@ -447,7 +439,7 @@
                 btn_copy_lic: "Copy License Key",
                 btn_dl_lic: "Download .lic File",
                 verify_title: "Verify & Inspect Offline License",
-                verify_sub: "Upload or paste any LOGSEAL-V1 license key to verify its cryptographic signature, machine binding, expiration, and licensed modules.",
+                verify_sub: "Upload or paste any LOGSEAL-V1 license key to verify its cryptographic signature, expiration, and licensed modules.",
                 v_lbl_machine: "Check Machine ID (Optional)",
                 v_lbl_pub: "Custom Public Key Hex (Optional)",
                 btn_verify: "Verify Signature & Decode",
@@ -473,7 +465,7 @@
                 tab_verify: "Lisans Doğrula / İncele",
                 tab_ledger: "Üretilen Lisans Kayıtları",
                 req_import_title: "Müşteri Offline İstek Dosyasını İçe Aktar (.req)",
-                req_import_sub: "Opsiyonel: Müşterinin LogSeal ekranından indirdiği .req dosyasını yükleyerek Makine ID, mod ve modülleri otomatik doldurun.",
+                req_import_sub: "Opsiyonel: Müşterinin LogSeal ekranından indirdiği .req dosyasını yükleyerek dağıtım modu, müşteri ve modülleri otomatik doldurun.",
                 sec_customer_title: "Müşteri, Dağıtım Modu ve Kotalar",
                 sec_customer_sub: "Lisansın MSSP Çoklu Kiracı platformu mu yoksa belirli bir alt şirkete özel Tek Müşteri kurulumu mu olacağını seçin.",
                 lbl_mode: "Dağıtım Modu",
@@ -509,7 +501,7 @@
                 btn_copy_lic: "Lisansı Kopyala",
                 btn_dl_lic: ".lic Dosyası İndir",
                 verify_title: "Offline Lisansı Doğrula ve İncele",
-                verify_sub: "Herhangi bir LOGSEAL-V1 lisansının kriptografik imzasını, makine kilidini, süresini ve aktif modüllerini kontrol edin.",
+                verify_sub: "Herhangi bir LOGSEAL-V1 lisansının kriptografik imzasını, süresini ve aktif modüllerini kontrol edin.",
                 v_lbl_machine: "Makine ID Kontrolü (Opsiyonel)",
                 v_lbl_pub: "Özel Açık Anahtar Hex (Opsiyonel)",
                 btn_verify: "İmzayı Doğrula ve Çöz",
@@ -682,7 +674,6 @@
                     if (req.deployment_mode) document.getElementById('f-mode').value = req.deployment_mode === 'single' ? 'single' : 'mssp';
                     if (req.customer_name) document.getElementById('f-customer').value = req.customer_name;
                     if (req.sub_company) document.getElementById('f-subcompany').value = req.sub_company;
-                    if (req.machine_id) document.getElementById('f-machine').value = req.machine_id;
                     if (Array.isArray(req.modules) && req.modules.length) {
                         selectedMods = new Set(req.modules);
                     }
@@ -712,7 +703,6 @@
                 max_tenants: mode === 'single' ? 1 : (parseInt(document.getElementById('f-max-tenants').value, 10) || 0),
                 max_agents: parseInt(document.getElementById('f-max-agents').value, 10) || 0,
                 max_eps: parseInt(document.getElementById('f-max-eps').value, 10) || 0,
-                machine_id: document.getElementById('f-machine').value.trim() || '*',
                 days: valMode === 'custom' ? 0 : parseInt(valMode, 10),
                 expires_at: valMode === 'custom' ? document.getElementById('f-exp-date').value : '',
                 notes: document.getElementById('f-notes').value.trim()
@@ -771,7 +761,6 @@
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     license_key: document.getElementById('v-key').value.trim(),
-                    machine_id: document.getElementById('v-machine').value.trim(),
                     public_key_hex: document.getElementById('v-pub').value.trim()
                 })
             });

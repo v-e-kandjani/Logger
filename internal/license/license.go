@@ -78,9 +78,9 @@ type Payload struct {
 	DeploymentMode string   `json:"deployment_mode"` // "mssp" or "single"
 	Modules        []string `json:"modules"`
 	MaxTenants     int      `json:"max_tenants"` // 0 = unlimited; forced to 1 in single mode
-	MaxAgents      int      `json:"max_agents"`  // 0 = unlimited
-	MaxEPS         int      `json:"max_eps"`     // 0 = unlimited
-	MachineID      string   `json:"machine_id"`  // "*" or "" = portable, else bound to exact MachineID
+	MaxAgents      int      `json:"max_agents"` // 0 = unlimited
+	MaxEPS         int      `json:"max_eps"`    // 0 = unlimited
+	MachineID      string   `json:"machine_id,omitempty"`
 	IssuedAt       string   `json:"issued_at"`
 	ExpiresAt      string   `json:"expires_at,omitempty"` // empty = perpetual
 	Notes          string   `json:"notes,omitempty"`
@@ -193,9 +193,7 @@ func Sign(p Payload, privKey ed25519.PrivateKey) (string, error) {
 	if strings.TrimSpace(p.IssuedAt) == "" {
 		p.IssuedAt = time.Now().UTC().Format(time.RFC3339)
 	}
-	if strings.TrimSpace(p.MachineID) == "" {
-		p.MachineID = "*"
-	}
+	p.MachineID = ""
 	p.Modules = NormalizeModules(p.Modules, p.DeploymentMode)
 
 	rawJSON, err := json.Marshal(p)
@@ -258,12 +256,6 @@ func Verify(rawKey string, pubKey ed25519.PublicKey, localMachineID string) (*Pa
 		p.DeploymentMode = ModeMSSP
 	}
 	p.Modules = NormalizeModules(p.Modules, p.DeploymentMode)
-
-	// Machine binding check
-	boundID := strings.TrimSpace(p.MachineID)
-	if boundID != "" && boundID != "*" && localMachineID != "" && !strings.EqualFold(boundID, localMachineID) {
-		return &p, fmt.Errorf("license is bound to machine %s (this host is %s)", boundID, localMachineID)
-	}
 
 	// Expiration check
 	if expStr := strings.TrimSpace(p.ExpiresAt); expStr != "" {

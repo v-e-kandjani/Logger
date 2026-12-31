@@ -46,9 +46,9 @@ func TestOfflineSignAndVerifyRoundTrip(t *testing.T) {
 		t.Fatalf("expected single mode max_tenants=1, got mode=%s max=%d", verified.DeploymentMode, verified.MaxTenants)
 	}
 
-	// Verify with wrong machine ID must fail
-	if _, err := Verify(keyStr, pub, "00000000-00000000-00000000-00000000"); err == nil {
-		t.Fatalf("expected machine binding mismatch to fail")
+	// Verify portable across any host (no machine ID lock)
+	if _, err := Verify(keyStr, pub, "00000000-00000000-00000000-00000000"); err != nil {
+		t.Fatalf("expected portable license to verify on any host, got: %v", err)
 	}
 
 	// Tamper signature must fail

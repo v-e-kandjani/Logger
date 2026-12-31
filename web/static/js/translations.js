@@ -4,7 +4,7 @@ const translations = {
         // Brand & Header
         app_name: "Valtrivo LogSeal",
         tenant_ctx_label: "Aktif Kiracı",
-        app_version: "v1.15.1",
+        app_version: "v1.15.2",
         btn_dl_win_setup_exe: "🪟 Windows Setup (.exe) İndir",
         btn_dl_mac_dmg: "🍏 macOS Installer (.dmg) İndir",
         btn_dl_mac_pkg: "📦 macOS Paketi (.pkg) İndir",
@@ -2185,6 +2185,7 @@ const translations = {
         lic_kpi_mode: "Dağıtım Modu",
         lic_kpi_expiry: "Geçerlilik",
         lic_kpi_machine: "Makine Parmak İzi (Machine ID)",
+        lic_kpi_modules_count: "Aktif Modüller",
         lic_btn_copy_id: "Kopyala",
         lic_modules_title: "Modül ve Araç Aktivasyon Matrisi",
         lic_modules_desc: "Her modül platform lisansı ile etkinleştirilir; MSSP modunda alt kiracılar için Kiracı Yönetimi ekranından alt küme seçilebilir.",
@@ -2224,7 +2225,7 @@ const translations = {
         // Brand & Header
         app_name: "Valtrivo LogSeal",
         tenant_ctx_label: "Active Tenant",
-        app_version: "v1.15.1",
+        app_version: "v1.15.2",
         btn_dl_win_setup_exe: "🪟 Download Windows Setup (.exe)",
         btn_dl_mac_dmg: "🍏 Download macOS Installer (.dmg)",
         btn_dl_mac_pkg: "📦 Download macOS Package (.pkg)",
@@ -4405,6 +4406,7 @@ const translations = {
         lic_kpi_mode: "Deployment Mode",
         lic_kpi_expiry: "Validity",
         lic_kpi_machine: "Machine Fingerprint (Machine ID)",
+        lic_kpi_modules_count: "Active Modules",
         lic_btn_copy_id: "Copy",
         lic_modules_title: "Module & Tool Activation Matrix",
         lic_modules_desc: "Each tool is activated by the platform license; in MSSP mode, an authorized subset can be assigned per sub-tenant in Tenant Management.",
