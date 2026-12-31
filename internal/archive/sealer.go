@@ -97,14 +97,17 @@ func (s *EvidenceSealer) ProcessJob(ctx context.Context, job *models.ArchiveJob)
 	payloadFilename := fmt.Sprintf("%s_%s_evidence.log.gz", tenant, timeStr)
 	payloadPath := filepath.Join(tenantDir, payloadFilename)
 
-	// 2. Extract and compress raw evidence records
+	// 2. Extract and compress raw evidence records (BestCompression for smaller 5651 legal archives)
 	payloadFile, err := os.Create(payloadPath)
 	if err != nil {
 		_ = s.db.UpdateArchiveJobState(ctx, job.ID, "FAILED", err.Error())
 		return nil, fmt.Errorf("failed to create archive payload file: %w", err)
 	}
 
-	gzWriter := gzip.NewWriter(payloadFile)
+	gzWriter, gzErr := gzip.NewWriterLevel(payloadFile, gzip.BestCompression)
+	if gzErr != nil {
+		gzWriter = gzip.NewWriter(payloadFile)
+	}
 	hasher := sha256.New()
 	multiWriter := io.MultiWriter(gzWriter, hasher)
 
@@ -116,8 +119,8 @@ func (s *EvidenceSealer) ProcessJob(ctx context.Context, job *models.ArchiveJob)
 		timeCol = "event_timestamp"
 	}
 
-	// Query events from ClickHouse within receipt window
-	q := fmt.Sprintf(`SELECT %s, IPv4NumToString(source_ip), message FROM %s.syslog_events 
+	// Query events from ClickHouse within receipt window (resolving deduplicated message -> raw_message)
+	q := fmt.Sprintf(`SELECT %s, IPv4NumToString(source_ip), if(empty(message), raw_message, message) FROM %s.syslog_events 
 	      WHERE tenant = ? AND %s >= ? AND %s < ? 
 	      ORDER BY %s ASC`, timeCol, s.ch.Database(), timeCol, timeCol, timeCol)
 	rows, err := s.ch.QueryEvents(ctx, q, tenant, job.PeriodStart, job.PeriodEnd)

@@ -252,7 +252,7 @@ func (g *Generator) Generate(ctx context.Context, req BundleRequest, healthStats
 		}
 		q := fmt.Sprintf(`
 			SELECT internal_id, event_timestamp, source_ip, source_port, transport_protocol,
-			       device_name, vendor, severity, facility, hostname, application_name, message, raw_message, tenant
+			       device_name, vendor, severity, facility, hostname, application_name, if(empty(message), raw_message, message) AS message, raw_message, tenant
 			FROM %s.syslog_events
 			%s
 			ORDER BY event_timestamp DESC

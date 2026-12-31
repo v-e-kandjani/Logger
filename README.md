@@ -264,6 +264,11 @@ curl -O -J "http://localhost:8080/api/v1/archives/download?id=<ARCHIVE_ID>&type=
 - 🌐 [**Network Architecture & Port Specifications**](docs/PORT_SPECIFICATIONS.md) — Complete port matrix, database loopback isolation (PostgreSQL 5432 & ClickHouse 8123/9000), edge proxy daemon WAN egress, and firewall setup.
 - 🚀 [**Upgrade & Zero-Data-Loss Maintenance Guide**](UPGRADE.md) — 1-click web upgrades, automated pre-upgrade database snapshots, and rollback instructions.
 
+- **v1.16.3** (Milestone 4 — ClickHouse, Archive & PostgreSQL Storage Compression Optimization):
+  - Deduplicated `message` vs. `raw_message` in ClickHouse batch inserts (keeping `raw_message` 100% verbatim for 5651 compliance and resolving via `if(empty(message), raw_message, message)` on all read/archive paths).
+  - Added 1-click Root Super Admin storage optimizer (`POST /api/v1/system/storage/optimize` + UI button) that drops unused `events_per_minute` MV, drops duplicate `idx_message` bloom index, tunes `tokenbf_v1` to `GRANULARITY 4`, enables 7-day cold-tier `ZSTD(9)` TTL recompression, compacts ClickHouse parts, and prunes expired PostgreSQL operational tables.
+  - Upgraded 5651 archive `.jsonl.gz` / `.log.gz` writers to `gzip.BestCompression` and added daily background PostgreSQL operational retention hygiene.
+
 - **v1.16.2** (Milestone 3 — Exact Storage Capacity Intelligence & Interactive Disk Planner):
   - Replaced the 7-day-delayed / frozen week-1 storage estimate with a live rolling capacity engine (`internal/database/clickhouse/capacity.go`) computing exact raw & compressed bytes/event, total & remaining event capacity, daily/monthly/yearly growth, and projected full-disk date starting from Hour 1.
   - Added full-stack disk breakdown API (`GET /api/v1/system/storage/capacity`) exposing ClickHouse tables, top columns, secondary bloom-filter indexes, partitions, PostgreSQL table footprints, 5651 archive directory usage, and data-backed optimization savings hints.

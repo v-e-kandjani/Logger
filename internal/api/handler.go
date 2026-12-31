@@ -192,6 +192,7 @@ func NewHandler(
 	if pg != nil {
 		h.cveSyncer = cve.NewSyncer(pg)
 		go h.cveSyncer.StartScheduler(context.Background())
+		h.startStorageHygieneLoop(context.Background())
 		h.startPatchScheduleLoop(context.Background())
 	}
 
@@ -278,6 +279,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/archives/export-custom/download", h.requireAuth(h.requireModule("compliance_5651", h.handleExportCustomDownload)))
 	mux.HandleFunc("/api/v1/system/storage", h.requireAuth(h.handleStorageStats))
 	mux.HandleFunc("/api/v1/system/storage/capacity", h.requireAuth(h.handleStorageCapacity))
+	mux.HandleFunc("/api/v1/system/storage/optimize", h.requireRootSuperAdmin(h.handleStorageOptimize))
 	mux.HandleFunc("/api/v1/system/storage/prune", h.requireRootSuperAdmin(h.handleStoragePrune))
 	mux.HandleFunc("/api/v1/settings", h.requireWriteRootSuperAdmin(h.handleSettings))
 	mux.HandleFunc("/api/v1/settings/https/status", h.requireAuth(h.handleHTTPSStatus))
@@ -822,7 +824,7 @@ func (h *Handler) handleSearchLogs(w http.ResponseWriter, r *http.Request) {
 
 	sql := fmt.Sprintf(`
 		SELECT internal_id, event_timestamp, source_ip, source_port, transport_protocol,
-		       device_name, vendor, severity, facility, hostname, application_name, message, raw_message, tenant
+		       device_name, vendor, severity, facility, hostname, application_name, if(empty(message), raw_message, message) AS message, raw_message, tenant
 		FROM %s.syslog_events
 		%s
 		ORDER BY event_timestamp DESC

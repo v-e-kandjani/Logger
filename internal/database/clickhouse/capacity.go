@@ -552,26 +552,26 @@ func BuildOptimizationHints(
 	// 2. Dual GRANULARITY 1 tokenbf_v1 bloom indexes
 	var totalBloomBytes uint64
 	hasGran1 := false
-	hasIdxRaw := false
+	hasDupIdxMessage := false
 	for _, idx := range indexes {
 		if idx.Type == "tokenbf_v1" {
 			totalBloomBytes += idx.BytesOnDisk
 			if idx.Granularity <= 1 {
 				hasGran1 = true
 			}
-			if idx.Name == "idx_raw" {
-				hasIdxRaw = true
+			if idx.Table == "syslog_events" && idx.Name == "idx_message" {
+				hasDupIdxMessage = true
 			}
 		}
 	}
-	if hasIdxRaw || hasGran1 {
+	if hasDupIdxMessage || hasGran1 {
 		hints = append(hints, StorageOptimizationHint{
 			ID:                 "bloom_index_tuning",
 			Severity:           "high",
-			TitleEN:            "Oversized bloom filter indexes (GRANULARITY 1 / dual idx_raw)",
-			TitleTR:            "Yüksek boyutlu Bloom filtre indeksleri (GRANULARITY 1 / çift idx_raw)",
-			DetailEN:           "Dropping redundant idx_raw and changing tokenbf_v1 GRANULARITY from 1 to 4 reduces secondary index overhead by ~75% while keeping token search fast.",
-			DetailTR:           "Gereksiz idx_raw indeksini kaldırıp tokenbf_v1 GRANULARITY değerini 1'den 4'e çıkarmak indeks boyutunu ~%75 azaltır.",
+			TitleEN:            "Oversized bloom filter indexes (GRANULARITY 1 / duplicate idx_message)",
+			TitleTR:            "Yüksek boyutlu Bloom filtre indeksleri (GRANULARITY 1 / çift indeks)",
+			DetailEN:           "Dropping duplicate idx_message and raising tokenbf_v1 GRANULARITY from 1 to 4 cuts secondary index size by ~75% while keeping raw_message token search fast.",
+			DetailTR:           "Çift idx_message indeksini kaldırıp tokenbf_v1 GRANULARITY değerini 1'den 4'e çıkarmak indeks boyutunu ~%75 azaltır.",
 			EstimatedSaveBytes: uint64(float64(totalBloomBytes) * 0.75),
 		})
 	}

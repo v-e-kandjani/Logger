@@ -1,7 +1,9 @@
 package api
 
 import (
+	"context"
 	"io/fs"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -169,4 +171,77 @@ func (h *Handler) handleStorageCapacity(w http.ResponseWriter, r *http.Request) 
 		"optimization_hints":      hints,
 		"estimated_savings_bytes": totalEstSavings,
 	})
+}
+
+// handleStorageOptimize applies ClickHouse index/TTL/recompression optimizations and prunes
+// expired PostgreSQL operational table bloat (Root Super Admin only).
+func (h *Handler) handleStorageOptimize(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	ctx, cancel := contextWithTimeout(r, 90*time.Second)
+	defer cancel()
+
+	var chRes *clickhouse.StorageOptimizationResult
+	var chErr error
+	if h.chClient != nil {
+		chRes, chErr = h.chClient.OptimizeStorage(ctx)
+	}
+
+	var pgRes postgres.PGPruneResult
+	if h.pgDB != nil {
+		pgRes, _ = h.pgDB.PruneOperationalTables(ctx, 30, 90, 180)
+	}
+
+	if chErr != nil && chRes == nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": chErr.Error()})
+		return
+	}
+
+	actions := []string{}
+	reclaimed := int64(0)
+	if chRes != nil {
+		actions = append(actions, chRes.Actions...)
+		reclaimed = chRes.ReclaimedBytes
+	}
+
+	h.recordAudit(r, "STORAGE_OPTIMIZED", "system/storage", "SUCCESS", map[string]interface{}{
+		"reclaimed_bytes": reclaimed,
+		"actions":         actions,
+		"pg_pruned":       pgRes,
+	})
+
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"status":     "optimized",
+		"clickhouse": chRes,
+		"postgres":   pgRes,
+		"actions":    actions,
+	})
+}
+
+// startStorageHygieneLoop runs a lightweight daily cleanup of bounded PostgreSQL operational tables.
+func (h *Handler) startStorageHygieneLoop(ctx context.Context) {
+	if h.pgDB == nil {
+		return
+	}
+	go func() {
+		ticker := time.NewTicker(24 * time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				runCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+				res, _ := h.pgDB.PruneOperationalTables(runCtx, 30, 90, 180)
+				cancel()
+				total := res.TasksDeleted + res.SessionsDeleted + res.FIMEventsPruned + res.USBEventsPruned
+				if total > 0 {
+					log.Printf("[Storage Hygiene] Pruned %d expired PostgreSQL operational rows (tasks=%d, sessions=%d, fim=%d, usb=%d)",
+						total, res.TasksDeleted, res.SessionsDeleted, res.FIMEventsPruned, res.USBEventsPruned)
+				}
+			}
+		}
+	}()
 }

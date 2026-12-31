@@ -51,6 +51,38 @@
         }
     };
 
+    window.optimizeStorageNow = async function () {
+        const msg = tr('cap_confirm_optimize', 'ClickHouse indeks sıkıştırma, ZSTD-9 soğuk katman kuralı ve eski PostgreSQL görev temizliği çalıştırılsın mı?');
+        if (!confirm(msg)) return;
+        const btn = document.getElementById('btn-storage-optimize-now');
+        const origText = btn ? btn.textContent : '';
+        if (btn) {
+            btn.disabled = true;
+            btn.textContent = tr('cap_optimizing', 'Optimize ediliyor...');
+        }
+        try {
+            const res = await fetch('/api/v1/system/storage/optimize', { method: 'POST' });
+            const raw = await res.text();
+            let data = {};
+            try { data = raw ? JSON.parse(raw) : {}; } catch (_) {}
+            if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+            const reclaimed = data.clickhouse?.reclaimed_bytes || 0;
+            const acts = (data.actions || []).length;
+            const summary = `${tr('cap_optimize_done', 'Depolama optimizasyonu tamamlandı')} (${acts} ${tr('cap_actions_lbl', 'işlem')}${reclaimed > 0 ? ', -' + fmtBytes(reclaimed) : ''})`;
+            if (typeof showToast === 'function') showToast(summary, 'success');
+            else alert(summary);
+            await window.loadStorageCapacityPlanner();
+        } catch (e) {
+            if (typeof showToast === 'function') showToast('Storage optimize failed: ' + e.message, 'error');
+            else alert('Storage optimize failed: ' + e.message);
+        } finally {
+            if (btn) {
+                btn.disabled = false;
+                btn.textContent = origText;
+            }
+        }
+    };
+
     window.switchStorageCapTab = function (tab) {
         activeCapTab = tab;
         document.querySelectorAll('.storage-cap-tab-btn').forEach(btn => {

@@ -251,6 +251,14 @@ func (c *Client) flushBatch(events []*models.LogEvent) error {
 			tenant = "default"
 		}
 
+		// Storage optimization: always keep RawMessage 100% verbatim for 5651 compliance,
+		// and omit duplicate Message bytes when Message equals RawMessage (readers resolve
+		// via if(empty(message), raw_message, message)).
+		storedMsg := ev.Message
+		if storedMsg == ev.RawMessage && ev.RawMessage != "" {
+			storedMsg = ""
+		}
+
 		err := batch.Append(
 			ev.InternalID,
 			ev.EventTimestamp,
@@ -272,7 +280,7 @@ func (c *Client) flushBatch(events []*models.LogEvent) error {
 			ev.ProcessID,
 			ev.MessageID,
 			ev.StructuredData,
-			ev.Message,
+			storedMsg,
 			ev.RawMessage,
 			ev.CollectorNode,
 			ev.ParserStatus,

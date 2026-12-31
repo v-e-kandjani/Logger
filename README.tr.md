@@ -253,6 +253,11 @@ Valtrivo LogSeal platformunu en son sürüme güncellemek için iki yöntem mevc
 - 🌐 [**Ağ Mimarisi ve Port Gereksinimleri**](docs/PORT_SPECIFICATIONS.tr.md) — Tam port matrisi, veritabanı loopback izolasyonu (PostgreSQL 5432 & ClickHouse 8123/9000), edge proxy daemon WAN çıkışı ve firewall kurulumu.
 - 🚀 [**Yükseltme ve Sıfır Veri Kaybı Bakım Kılavuzu**](UPGRADE.md) — Tek tıkla web güncellemeleri, otomatik yükseltme öncesi veritabanı anlık görüntüleri ve geri alma yönergeleri.
 
+- **v1.16.3** (Aşama 4 — ClickHouse, Arşiv & PostgreSQL Depolama Sıkıştırma Optimizasyonu):
+  - ClickHouse yazımlarında `raw_message` 5651 uyumu için birebir korunarak eşleşen çift `message` depolaması kaldırıldı; tüm okuma/arşiv sorgularında `if(empty(message), raw_message, message)` ile kesintisiz çözümleme eklendi.
+  - Kullanılmayan `events_per_minute` tablosunu kaldıran, çift Bloom indeksini düşürüp `GRANULARITY 4` yapan, 7 günden eski verilere `ZSTD(9)` soğuk katman yeniden sıkıştırma kuralı ekleyen ve eski PostgreSQL operasyonel kayıtlarını temizleyen tek tıkla `POST /api/v1/system/storage/optimize` API'si ve arayüz butonu eklendi.
+  - 5651 arşivleri `gzip.BestCompression` (seviye 9) ile daha yoğun sıkıştırılır hale getirildi ve günlük otomatik PostgreSQL temizlik görevi devreye alındı.
+
 - **v1.16.2** (Aşama 3 — Kesin Depolama Kapasitesi Analizi & Etkileşimli Disk Planlayıcı):
   - 7 gün bekleyen ve sabit 1. hafta verisine bağlı saklama süresi tahmini, 1. saatten itibaren canlı çalışan kayan pencere (`1s / 24s / 7g`) kapasite motoru (`internal/database/clickhouse/capacity.go`) ile değiştirildi; olay başına ham/sıkıştırılmış byte, toplam/kalan olay kapasitesi, günlük/aylık/yıllık büyüme ve tahmini dolum tarihi hesaplanır.
   - ClickHouse tabloları, sütunları, Bloom filtre indeksleri, PostgreSQL tabloları, 5651 arşiv klasörü ve canlı optimizasyon tasarruf önerilerini sunan `GET /api/v1/system/storage/capacity` API'si eklendi.

@@ -21,11 +21,11 @@ CREATE TABLE IF NOT EXISTS syslog.syslog_events
     severity_code UInt8 CODEC(T64, ZSTD(1)),
     severity LowCardinality(String),
     
-    hostname String CODEC(ZSTD(3)),
+    hostname LowCardinality(String),
     application_name LowCardinality(String),
-    process_id String CODEC(ZSTD(1)),
+    process_id String CODEC(ZSTD(3)),
     message_id String CODEC(ZSTD(1)),
-    structured_data String CODEC(ZSTD(3)),
+    structured_data String CODEC(ZSTD(6)),
     
     message String CODEC(ZSTD(6)),
     raw_message String CODEC(ZSTD(6)),
@@ -34,34 +34,13 @@ CREATE TABLE IF NOT EXISTS syslog.syslog_events
     parser_status LowCardinality(String),
     ingestion_timestamp DateTime64(3, 'UTC') CODEC(DoubleDelta, ZSTD(1)),
     
-    INDEX idx_message message TYPE tokenbf_v1(30720, 2, 0) GRANULARITY 1,
-    INDEX idx_raw raw_message TYPE tokenbf_v1(30720, 2, 0) GRANULARITY 1,
+    INDEX idx_raw raw_message TYPE tokenbf_v1(30720, 2, 0) GRANULARITY 4,
     INDEX idx_source_ip source_ip TYPE minmax GRANULARITY 1,
     INDEX idx_hostname hostname TYPE set(100) GRANULARITY 2
 )
 ENGINE = MergeTree
 PARTITION BY toYYYYMM(event_timestamp)
 ORDER BY (device_id, severity_code, event_timestamp, internal_id)
-TTL toDateTime(event_timestamp) + INTERVAL 365 DAY
+TTL toDateTime(event_timestamp) + INTERVAL 7 DAY RECOMPRESS CODEC(ZSTD(9)),
+    toDateTime(event_timestamp) + INTERVAL 365 DAY DELETE
 SETTINGS index_granularity = 8192, ttl_only_drop_parts = 1;
-
--- Aggregated Ingestion Rates Materialized View (for ultra-fast dashboard queries)
-CREATE TABLE IF NOT EXISTS syslog.events_per_minute
-(
-    minute DateTime,
-    device_id UUID,
-    severity LowCardinality(String),
-    event_count UInt64
-)
-ENGINE = SummingMergeTree
-PARTITION BY toYYYYMM(minute)
-ORDER BY (minute, device_id, severity);
-
-CREATE MATERIALIZED VIEW IF NOT EXISTS syslog.mv_events_per_minute TO syslog.events_per_minute AS
-SELECT
-    toStartOfMinute(event_timestamp) AS minute,
-    device_id,
-    severity,
-    count() AS event_count
-FROM syslog.syslog_events
-GROUP BY minute, device_id, severity;

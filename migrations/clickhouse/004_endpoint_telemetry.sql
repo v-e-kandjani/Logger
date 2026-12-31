@@ -27,13 +27,14 @@ CREATE TABLE IF NOT EXISTS syslog.endpoint_events
     raw_message String CODEC(ZSTD(6)),
     labels Map(String, String) CODEC(ZSTD(1)),
     
-    INDEX idx_message message TYPE tokenbf_v1(30720, 2, 0) GRANULARITY 1,
+    INDEX idx_message message TYPE tokenbf_v1(30720, 2, 0) GRANULARITY 4,
     INDEX idx_hostname hostname TYPE set(100) GRANULARITY 2
 )
 ENGINE = MergeTree
 PARTITION BY toYYYYMM(event_timestamp)
 ORDER BY (tenant_slug, agent_id, severity, event_timestamp, internal_id)
-TTL toDateTime(event_timestamp) + INTERVAL 365 DAY
+TTL toDateTime(event_timestamp) + INTERVAL 7 DAY RECOMPRESS CODEC(ZSTD(9)),
+    toDateTime(event_timestamp) + INTERVAL 365 DAY DELETE
 SETTINGS index_granularity = 8192, ttl_only_drop_parts = 1;
 
 -- 2. Endpoint Agent Resource Metrics Telemetry
