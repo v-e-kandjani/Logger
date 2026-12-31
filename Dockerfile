@@ -10,8 +10,9 @@ ARG COMMIT_SHA=""
 ARG VERSION=""
 ARG BUILD_DATE=""
 
-# Copy source code including vendor if vendored
-COPY . .
+# Copy Go module manifests & vendored dependencies first to maximize build layer caching
+COPY go.mod go.sum ./
+COPY vendor/ ./vendor/
 
 # Download dependencies only if vendor directory is not present
 RUN if [ ! -d "vendor" ] || [ ! -f "vendor/modules.txt" ]; then \
@@ -20,6 +21,10 @@ RUN if [ ! -d "vendor" ] || [ ! -f "vendor/modules.txt" ]; then \
     else \
         echo "Vendor directory detected. Building offline with -mod=vendor..."; \
     fi
+
+# Copy only Go source needed for compiling the server and proxy binaries
+COPY cmd/ ./cmd/
+COPY internal/ ./internal/
 
 # Build static Linux binaries (sanitize build args to prevent multiline shell syntax errors)
 RUN COMMIT_SHA="$(printf '%s' "$COMMIT_SHA" | head -n1 | tr -d '\r\n')"; \

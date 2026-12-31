@@ -97,3 +97,22 @@ func TestSOARCooldownLogic(t *testing.T) {
 		t.Errorf("Expected recent timestamp in cooldown map")
 	}
 }
+
+func TestSOARPruneExpiredCooldowns(t *testing.T) {
+	engine := NewEngine(nil)
+	now := time.Now().UTC()
+
+	engine.cooldowns.Store("pb:stale-host", now.Add(-25*time.Hour))
+	engine.cooldowns.Store("pb:fresh-host", now.Add(-10*time.Minute))
+
+	removed := engine.PruneExpiredCooldowns(now, 24*time.Hour)
+	if removed != 1 {
+		t.Fatalf("expected 1 stale cooldown entry removed, got %d", removed)
+	}
+	if _, ok := engine.cooldowns.Load("pb:stale-host"); ok {
+		t.Error("expected stale cooldown key to be deleted")
+	}
+	if _, ok := engine.cooldowns.Load("pb:fresh-host"); !ok {
+		t.Error("expected fresh cooldown key to remain")
+	}
+}

@@ -148,13 +148,15 @@ func (c *Catalog) syncFromURL(ctx context.Context, rawURL string, conditional bo
 	req.Header.Set("User-Agent", "Valtrivo-LogSeal-SIEM/1.0")
 
 	c.mu.RLock()
-	etag, baseline := c.etag, c.isBaseline
+	etag, baseline, client := c.etag, c.isBaseline, c.httpClient
 	c.mu.RUnlock()
 	if conditional && etag != "" && !baseline {
 		req.Header.Set("If-None-Match", etag)
 	}
 
-	client := &http.Client{Timeout: 5 * time.Minute}
+	if client == nil {
+		client = &http.Client{Timeout: 5 * time.Minute}
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return 0, false, fmt.Errorf("fetch MITRE STIX JSON: %w", err)

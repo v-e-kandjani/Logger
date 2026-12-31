@@ -557,8 +557,23 @@ type TenantStorageMetrics struct {
 	NewestTimestamp time.Time `json:"newest_timestamp"`
 }
 
-// GetTenantStorageMetrics returns log counts, uncompressed byte volumes, and time bounds per tenant
+// GetTenantStorageMetrics returns log counts, uncompressed byte volumes, and time bounds per tenant.
+// It queries the pre-aggregated events_1m SummingMergeTree first for fast O(minutes) performance
+// and falls back to raw syslog_events only if events_1m has no rows yet.
 func (c *Client) GetTenantStorageMetrics(ctx context.Context) (map[string]*TenantStorageMetrics, error) {
+	query1m := fmt.Sprintf(`
+		SELECT
+			tenant,
+			coalesce(sum(event_count), 0) AS log_count,
+			coalesce(sum(total_bytes), 0) AS total_bytes,
+			min(minute) AS oldest_timestamp,
+			max(minute) AS newest_timestamp
+		FROM %s.events_1m
+		GROUP BY tenant`, c.Database())
+	if res, err := c.scanTenantStorageMetrics(ctx, query1m); err == nil && len(res) > 0 {
+		return res, nil
+	}
+
 	query := fmt.Sprintf(`
 		SELECT
 			tenant,
@@ -568,6 +583,10 @@ func (c *Client) GetTenantStorageMetrics(ctx context.Context) (map[string]*Tenan
 			max(received_at) AS newest_timestamp
 		FROM %s.syslog_events
 		GROUP BY tenant`, c.Database())
+	return c.scanTenantStorageMetrics(ctx, query)
+}
+
+func (c *Client) scanTenantStorageMetrics(ctx context.Context, query string) (map[string]*TenantStorageMetrics, error) {
 	rows, err := c.conn.Query(ctx, query)
 	if err != nil {
 		return nil, err
@@ -662,32 +681,6 @@ func (c *Client) PrunePartitionsOlderThan(ctx context.Context, cutoffMonth strin
 		}
 	}
 	return dropped, nil
-}
-
-// GetTenantStorageBreakdown returns total log count per tenant from ClickHouse
-func (c *Client) GetTenantStorageBreakdown(ctx context.Context) (map[string]uint64, error) {
-	query := fmt.Sprintf(`
-		SELECT tenant, count(*)
-		FROM %s.syslog_events
-		GROUP BY tenant`, c.Database())
-	rows, err := c.conn.Query(ctx, query)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	res := make(map[string]uint64)
-	for rows.Next() {
-		var t string
-		var cnt uint64
-		if err := rows.Scan(&t, &cnt); err == nil {
-			if t == "" {
-				t = "default"
-			}
-			res[t] = cnt
-		}
-	}
-	return res, nil
 }
 
 // MinuteMetric represents a 1-minute aggregated metrics bucket

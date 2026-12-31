@@ -2,6 +2,7 @@ package mitre
 
 import (
 	"fmt"
+	"net/http"
 	"sort"
 	"strings"
 	"sync"
@@ -123,6 +124,14 @@ type Catalog struct {
 	store        Store
 	autoSync     AutoSyncStatus
 	onUpdateHook UpdateHook
+	httpClient   *http.Client
+}
+
+// SetHTTPClient overrides the HTTP client used for STIX feed synchronization (useful for proxies or offline tests).
+func (c *Catalog) SetHTTPClient(client *http.Client) {
+	c.mu.Lock()
+	c.httpClient = client
+	c.mu.Unlock()
 }
 
 // SetOnUpdateHook registers a callback that is notified whenever matrix techniques are updated

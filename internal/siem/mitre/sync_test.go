@@ -3,8 +3,8 @@ package mitre
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"strings"
 	"sync"
@@ -13,6 +13,12 @@ import (
 
 	"github.com/syslog-platform/logger/internal/models"
 )
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) {
+	return f(r)
+}
 
 type memStore struct {
 	mu   sync.Mutex
@@ -127,19 +133,29 @@ func TestSTIX_NewReleaseFlagsNewTechniques(t *testing.T) {
 
 func TestCatalog_PersistAndRestore(t *testing.T) {
 	store := &memStore{}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("If-None-Match") == `"v17"` {
-			w.WriteHeader(http.StatusNotModified)
-			return
-		}
-		w.Header().Set("ETag", `"v17"`)
-		_, _ = w.Write([]byte(buildBundle("17.1", 150)))
-	}))
-	defer srv.Close()
+	mockClient := &http.Client{
+		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			if r.Header.Get("If-None-Match") == `"v17"` {
+				return &http.Response{
+					StatusCode: http.StatusNotModified,
+					Body:       io.NopCloser(strings.NewReader("")),
+					Header:     make(http.Header),
+				}, nil
+			}
+			hdr := make(http.Header)
+			hdr.Set("ETag", `"v17"`)
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(strings.NewReader(buildBundle("17.1", 150))),
+				Header:     hdr,
+			}, nil
+		}),
+	}
 
 	cat := NewCatalog()
 	cat.SetStore(store)
-	cat.StartAutoSync(context.Background(), AutoSyncConfig{Enabled: false, FeedURL: srv.URL, CheckInterval: time.Hour, InitialDelay: time.Hour})
+	cat.SetHTTPClient(mockClient)
+	cat.StartAutoSync(context.Background(), AutoSyncConfig{Enabled: false, FeedURL: "https://mitre.mock.local/stix.json", CheckInterval: time.Hour, InitialDelay: time.Hour})
 
 	result, err := cat.CheckForUpdate(context.Background())
 	if err != nil {

@@ -18,6 +18,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/syslog-platform/logger/internal/cache"
+	"github.com/syslog-platform/logger/internal/database/clickhouse"
 	"github.com/syslog-platform/logger/internal/database/postgres"
 	"github.com/syslog-platform/logger/internal/models"
 	"github.com/syslog-platform/logger/internal/syslog/pipeline"
@@ -902,6 +903,31 @@ func (h *Handler) handleEdgeNodeCIDRs(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleTenants handles GET, POST, and DELETE for multi-tenant organizations
+func (h *Handler) cachedTenantStorageMetrics(ctx context.Context) map[string]*clickhouse.TenantStorageMetrics {
+	if h.chClient == nil {
+		return nil
+	}
+	key := cache.MakeKey("tenant_storage_metrics")
+	if h.resultCache != nil {
+		if b, ok := h.resultCache.Get(key); ok {
+			var cached map[string]*clickhouse.TenantStorageMetrics
+			if json.Unmarshal(b, &cached) == nil {
+				return cached
+			}
+		}
+	}
+	metrics, err := h.chClient.GetTenantStorageMetrics(ctx)
+	if err != nil {
+		return nil
+	}
+	if h.resultCache != nil {
+		if b, err := json.Marshal(metrics); err == nil {
+			h.resultCache.Set(key, b, 15*time.Second)
+		}
+	}
+	return metrics
+}
+
 func (h *Handler) handleTenants(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := contextWithTimeout(r, 4*time.Second)
 	defer cancel()
@@ -930,8 +956,7 @@ func (h *Handler) handleTenants(w http.ResponseWriter, r *http.Request) {
 
 		usage, _ := h.pgDB.GetTenantUsage(ctx)
 		epsByTenant := h.currentEPSByTenant(ctx)
-		logCounts, _ := h.chClient.GetTenantStorageBreakdown(ctx)
-		storageMetrics, _ := h.chClient.GetTenantStorageMetrics(ctx)
+		storageMetrics := h.cachedTenantStorageMetrics(ctx)
 
 		type tenantView struct {
 			*models.Tenant
@@ -964,16 +989,11 @@ func (h *Handler) handleTenants(w http.ResponseWriter, r *http.Request) {
 				v.NodeCount = u.NodeCount
 				v.DeviceCount = u.DeviceCount
 			}
-			if logCounts != nil {
-				v.LogCount = logCounts[t.Slug]
-			}
 			if storageMetrics != nil {
 				if sm, ok := storageMetrics[t.Slug]; ok && sm != nil {
+					v.LogCount = sm.LogCount
 					v.StorageBytes = sm.TotalBytes
 					v.StorageGB = float64(sm.TotalBytes) / (1024.0 * 1024.0 * 1024.0)
-					if sm.LogCount > 0 && v.LogCount == 0 {
-						v.LogCount = sm.LogCount
-					}
 					if !sm.OldestTimestamp.IsZero() {
 						v.OldestLogTime = sm.OldestTimestamp.Format("2006-01-02 15:04:05")
 					}

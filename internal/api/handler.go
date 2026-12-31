@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -554,8 +555,9 @@ func (h *Handler) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	var totalIngested uint64
 	if storageStats != nil && storageStats.TotalRows > 0 {
 		totalIngested = storageStats.TotalRows
+	} else {
+		totalIngested = h.chClient.TotalInserted.Load()
 	}
-	totalIngested += h.chClient.TotalInserted.Load()
 
 	// Tenant-specific counters (root "all" view keeps the global fast-path above)
 	var tenantEPS float64
@@ -1679,15 +1681,17 @@ func (h *Handler) serveArchiveBundleZip(w http.ResponseWriter, r *http.Request, 
 	}
 
 	for _, f := range filesToBundle {
-		data, err := os.ReadFile(f.diskPath)
+		srcFile, err := os.Open(f.diskPath)
 		if err != nil {
 			continue // Skip if file is not on disk (e.g. .zd when disabled)
 		}
 		zf, err := zw.Create(f.zipName)
 		if err != nil {
+			_ = srcFile.Close()
 			continue
 		}
-		_, _ = zf.Write(data)
+		_, _ = io.Copy(zf, srcFile)
+		_ = srcFile.Close()
 	}
 }
 

@@ -1,0 +1,19 @@
+# Version control & editor/agent metadata (~425 MB saved from Docker build context)
+.git
+.gitignore
+.DS_Store
+.aider*
+.vscode
+.idea
+
+# Local runtime & build outputs
+bin/
+data/
+archive/
+*.log
+*.tmp
+*.pid
+
+# Local developer scratch & test coverage artifacts
+coverage.out
+*.test

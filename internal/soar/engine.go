@@ -18,11 +18,12 @@ import (
 
 // Engine evaluates security alerts against SOAR playbooks and orchestrates automated response actions
 type Engine struct {
-	pgDB           *postgres.DB
-	httpClient     *http.Client
-	cooldowns      sync.Map // key: playbook_id:target_host -> time.Time
-	activeExecs    sync.Map // key: exec_id -> *models.SOARPlaybookExecution
+	pgDB       *postgres.DB
+	httpClient *http.Client
+	cooldowns  sync.Map // key: playbook_id:target_host -> time.Time (pruned periodically)
 }
+
+const maxCooldownRetention = 24 * time.Hour
 
 // NewEngine initializes the SOAR playbook execution engine
 func NewEngine(pgDB *postgres.DB) *Engine {
@@ -34,12 +35,38 @@ func NewEngine(pgDB *postgres.DB) *Engine {
 	}
 }
 
+// PruneExpiredCooldowns removes stale entries from the in-memory cooldown map to prevent unbounded growth.
+func (e *Engine) PruneExpiredCooldowns(now time.Time, maxAge time.Duration) int {
+	if maxAge <= 0 {
+		maxAge = maxCooldownRetention
+	}
+	removed := 0
+	e.cooldowns.Range(func(k, v interface{}) bool {
+		if ts, ok := v.(time.Time); ok && now.Sub(ts) > maxAge {
+			e.cooldowns.Delete(k)
+			removed++
+		}
+		return true
+	})
+	return removed
+}
+
 // StartAlertListener attaches to a SIEM alert channel and evaluates arriving incidents
 func (e *Engine) StartAlertListener(alertCh <-chan *models.SIEMAlert) {
 	go func() {
-		for alert := range alertCh {
-			if alert != nil {
-				e.EvaluateAlert(alert)
+		ticker := time.NewTicker(30 * time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case alert, ok := <-alertCh:
+				if !ok {
+					return
+				}
+				if alert != nil {
+					e.EvaluateAlert(alert)
+				}
+			case now := <-ticker.C:
+				e.PruneExpiredCooldowns(now.UTC(), maxCooldownRetention)
 			}
 		}
 	}()
@@ -249,6 +276,14 @@ func (e *Engine) ExecutePlaybook(ctx context.Context, pb *models.SOARPlaybook, a
 		log.Printf("[SOAR] Failed initializing execution log: %v", err)
 	}
 
+	e.runPlaybookActions(ctx, pb, exec, agent, alert,
+		fmt.Sprintf("🛡️ SOAR Playbook '%s' completed (%%s) with %%d action(s) executed.", pb.Name))
+
+	return exec, nil
+}
+
+// runPlaybookActions executes each action in a playbook sequentially, updates execution state/stats, and notes the alert.
+func (e *Engine) runPlaybookActions(ctx context.Context, pb *models.SOARPlaybook, exec *models.SOARPlaybookExecution, agent *models.EndpointAgent, alert *models.SIEMAlert, noteTemplate string) {
 	var hasFailure bool
 	var lastErr string
 
@@ -271,12 +306,11 @@ func (e *Engine) ExecutePlaybook(ctx context.Context, pb *models.SOARPlaybook, a
 			exec.ExecutionLog = append(exec.ExecutionLog, logEntry)
 			log.Printf("[SOAR] Step %d (%s) failed in playbook '%s': %v", i+1, action.Type, pb.Name, err)
 			break
-		} else {
-			logEntry.Status = "success"
-			logEntry.Message = fmt.Sprintf("Step %d (%s) executed successfully.", i+1, action.Type)
-			exec.ActionsExecuted++
-			exec.ExecutionLog = append(exec.ExecutionLog, logEntry)
 		}
+		logEntry.Status = "success"
+		logEntry.Message = fmt.Sprintf("Step %d (%s) executed successfully.", i+1, action.Type)
+		exec.ActionsExecuted++
+		exec.ExecutionLog = append(exec.ExecutionLog, logEntry)
 	}
 
 	compTime := time.Now().UTC()
@@ -292,13 +326,10 @@ func (e *Engine) ExecutePlaybook(ctx context.Context, pb *models.SOARPlaybook, a
 	_ = e.pgDB.UpdateExecution(ctx, exec)
 	_ = e.pgDB.RecordPlaybookExecutionStats(ctx, pb.ID)
 
-	if alert != nil {
-		noteMsg := fmt.Sprintf("🛡️ SOAR Playbook '%s' completed (%s) with %d action(s) executed.",
-			pb.Name, exec.Status, exec.ActionsExecuted)
-		_ = e.pgDB.AddSIEMIncidentNote(ctx, alert.ID, "SOAR-Engine", noteMsg)
+	if alert != nil && noteTemplate != "" {
+		_ = e.pgDB.AddSIEMIncidentNote(ctx, alert.ID, "SOAR-Engine",
+			fmt.Sprintf(noteTemplate, exec.Status, exec.ActionsExecuted))
 	}
-
-	return exec, nil
 }
 
 func (e *Engine) executeSingleAction(ctx context.Context, action models.SOARAction, exec *models.SOARPlaybookExecution, agent *models.EndpointAgent, alert *models.SIEMAlert) error {
@@ -452,53 +483,8 @@ func (e *Engine) ApproveAndExecute(ctx context.Context, tenantSlug string, execI
 		execCtx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 
-		var hasFailure bool
-		var lastErr string
-
-		for i, action := range pb.Actions {
-			actionStart := time.Now()
-			logEntry := models.SOARActionLog{
-				ActionType: action.Type,
-				Timestamp:  actionStart,
-				Details:    action.Parameters,
-			}
-
-			err := e.executeSingleAction(execCtx, action, exec, agent, alert)
-			logEntry.DurationMs = time.Since(actionStart).Milliseconds()
-
-			if err != nil {
-				logEntry.Status = "failed"
-				logEntry.Message = fmt.Sprintf("Step %d failed: %v", i+1, err)
-				hasFailure = true
-				lastErr = err.Error()
-				exec.ExecutionLog = append(exec.ExecutionLog, logEntry)
-				break
-			} else {
-				logEntry.Status = "success"
-				logEntry.Message = fmt.Sprintf("Step %d (%s) executed successfully.", i+1, action.Type)
-				exec.ActionsExecuted++
-				exec.ExecutionLog = append(exec.ExecutionLog, logEntry)
-			}
-		}
-
-		compTime := time.Now().UTC()
-		exec.CompletedAt = &compTime
-
-		if hasFailure {
-			exec.Status = "FAILED"
-			exec.ErrorMsg = lastErr
-		} else {
-			exec.Status = "COMPLETED"
-		}
-
-		_ = e.pgDB.UpdateExecution(execCtx, exec)
-		_ = e.pgDB.RecordPlaybookExecutionStats(execCtx, pb.ID)
-
-		if alert != nil {
-			noteMsg := fmt.Sprintf("🛡️ Analyst-approved SOAR Playbook '%s' completed (%s) by %s.",
-				pb.Name, exec.Status, approvedBy)
-			_ = e.pgDB.AddSIEMIncidentNote(execCtx, alert.ID, "SOAR-Engine", noteMsg)
-		}
+		e.runPlaybookActions(execCtx, pb, exec, agent, alert,
+			fmt.Sprintf("🛡️ Analyst-approved SOAR Playbook '%s' completed (%%s) with %%d action(s) by %s.", pb.Name, approvedBy))
 	}()
 
 	return exec, nil
