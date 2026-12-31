@@ -21,14 +21,15 @@ import (
 // GuacConnectParams holds short-lived in-memory credentials for an HTML5 RDP/SSH session.
 // These are NEVER persisted to PostgreSQL or audit logs and are consumed once on WS connect.
 type GuacConnectParams struct {
-	SessionID  string
-	TenantSlug string
-	Protocol   string // rdp, ssh
-	Username   string
-	Password   string
-	Domain     string
-	Width      int
-	Height     int
+	SessionID        string
+	TenantSlug       string
+	Protocol         string // rdp, ssh
+	Username         string
+	Password         string
+	PrivateKey       string // optional PEM SSH private key from Light PAM vault (RAM only)
+	Domain           string
+	Width            int
+	Height           int
 	DPI              int
 	Security         string // any, nla, tls, rdp
 	IgnoreCert       bool
@@ -210,28 +211,45 @@ func BridgeGuacamoleWS(
 	}
 	defer agentWS.Close()
 
-	// 2. Open single-use internal TCP bridge listener for guacd -> agentWS
-	bridgeLn, err := net.Listen("tcp", ":0")
+	// 2. Open single-use internal TCP bridge listener for guacd -> agentWS.
+	// Bind strictly to loopback when guacd connects locally; otherwise verify peer IP matches guacd's host.
+	listenAddr := ":0"
+	if bh := strings.ToLower(strings.TrimSpace(bridgeHost)); bh == "127.0.0.1" || bh == "localhost" || bh == "::1" {
+		listenAddr = "127.0.0.1:0"
+	}
+	bridgeLn, err := net.Listen("tcp", listenAddr)
 	if err != nil {
 		return 0, 0, fmt.Errorf("creating internal guacd bridge listener: %w", err)
 	}
 	defer bridgeLn.Close()
 	bridgePort := bridgeLn.Addr().(*net.TCPAddr).Port
 
+	allowedGuacIPs := resolveExpectedPeerIPs(guacdAddr)
+
 	bridgeCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	// Background goroutine accepts guacd's single TCP connection and pumps it into agentWS
+	// Background goroutine accepts guacd's single authorized TCP connection and pumps it into agentWS
 	go func() {
 		defer cancel()
 		if tcpLn, ok := bridgeLn.(*net.TCPListener); ok {
 			_ = tcpLn.SetDeadline(time.Now().Add(20 * time.Second))
 		}
-		guacTargetConn, aErr := bridgeLn.Accept()
-		_ = bridgeLn.Close()
-		if aErr != nil {
-			return
+		var guacTargetConn net.Conn
+		for {
+			c, aErr := bridgeLn.Accept()
+			if aErr != nil {
+				_ = bridgeLn.Close()
+				return
+			}
+			if !isPeerAllowedForGuacd(c.RemoteAddr().String(), allowedGuacIPs) {
+				_ = c.Close()
+				continue
+			}
+			guacTargetConn = c
+			break
 		}
+		_ = bridgeLn.Close()
 		defer guacTargetConn.Close()
 		BridgeTCPToWebSocket(bridgeCtx, guacTargetConn, agentWS, idleTimeout)
 	}()
@@ -307,6 +325,9 @@ func BridgeGuacamoleWS(
 	if params.DisableClipboard {
 		argValues["disable-copy"] = "true"
 		argValues["disable-paste"] = "true"
+	}
+	if proto == "ssh" && strings.TrimSpace(params.PrivateKey) != "" {
+		argValues["private-key"] = params.PrivateKey
 	}
 
 	// Build dynamic connect instruction matching exact order guacd advertised in `args`
@@ -402,4 +423,46 @@ func BridgeGuacamoleWS(
 
 	wg.Wait()
 	return tx.Load(), rx.Load(), nil
+}
+
+func resolveExpectedPeerIPs(guacdAddr string) []net.IP {
+	host, _, err := net.SplitHostPort(strings.TrimSpace(guacdAddr))
+	if err != nil {
+		host = strings.TrimSpace(guacdAddr)
+	}
+	if host == "" {
+		return nil
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return []net.IP{ip}
+	}
+	ips, err := net.LookupIP(host)
+	if err != nil {
+		return nil
+	}
+	return ips
+}
+
+func isPeerAllowedForGuacd(remoteAddr string, expectedIPs []net.IP) bool {
+	host, _, err := net.SplitHostPort(remoteAddr)
+	if err != nil {
+		host = remoteAddr
+	}
+	peerIP := net.ParseIP(strings.TrimSpace(host))
+	if peerIP == nil {
+		return false
+	}
+	if peerIP.IsLoopback() {
+		return true
+	}
+	if len(expectedIPs) == 0 {
+		// DNS lookup unavailable; restrict to private/Docker-bridge addresses only
+		return peerIP.IsPrivate()
+	}
+	for _, want := range expectedIPs {
+		if want != nil && peerIP.Equal(want) {
+			return true
+		}
+	}
+	return false
 }

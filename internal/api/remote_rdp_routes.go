@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -112,8 +113,12 @@ func (h *Handler) handleRemoteNativeProxyStart(w http.ResponseWriter, r *http.Re
 		}
 	}
 
-	if !tunnel.ValidateTunnelTargetPort(targetPort) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("target_port %d is not in remote administration allowlist", targetPort)})
+	allowedPortsCSV := ""
+	if pamCfg != nil {
+		allowedPortsCSV = pamCfg.AllowedPorts
+	}
+	if !tunnel.ValidateTunnelPortAgainstPolicy(targetPort, allowedPortsCSV) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": fmt.Sprintf("target_port %d is not permitted by remote administration allowlist or PAM policy", targetPort)})
 		return
 	}
 
@@ -129,6 +134,7 @@ func (h *Handler) handleRemoteNativeProxyStart(w http.ResponseWriter, r *http.Re
 
 	idleTimeout := tunnel.DefaultIdleTimeout
 	allowedIP := sourceIP
+	maxTenantSessions := 0
 	if pamCfg != nil {
 		if pamCfg.IdleTimeoutMinutes >= 5 {
 			idleTimeout = time.Duration(pamCfg.IdleTimeoutMinutes) * time.Minute
@@ -136,20 +142,24 @@ func (h *Handler) handleRemoteNativeProxyStart(w http.ResponseWriter, r *http.Re
 		if !pamCfg.NativeProxyIPLock {
 			allowedIP = ""
 		}
+		if pamCfg.MaxConcurrentSessions > 0 {
+			maxTenantSessions = pamCfg.MaxConcurrentSessions
+		}
 	}
 
 	ts := &tunnel.Session{
-		ID:          sessionID,
-		TenantSlug:  agent.TenantSlug,
-		AgentID:     agent.ID,
-		AgentUUID:   agent.AgentUUID,
-		Hostname:    agent.Hostname,
-		Protocol:    dbProtocol,
-		TargetPort:  targetPort,
-		CreatedBy:   username,
-		SourceIP:    sourceIP,
-		CreatedAt:   time.Now().UTC(),
-		IdleTimeout: idleTimeout,
+		ID:                sessionID,
+		TenantSlug:        agent.TenantSlug,
+		AgentID:           agent.ID,
+		AgentUUID:         agent.AgentUUID,
+		Hostname:          agent.Hostname,
+		Protocol:          dbProtocol,
+		TargetPort:        targetPort,
+		CreatedBy:         username,
+		SourceIP:          sourceIP,
+		CreatedAt:         time.Now().UTC(),
+		IdleTimeout:       idleTimeout,
+		MaxTenantSessions: maxTenantSessions,
 	}
 	if err := h.tunnelHub.CreateSession(ts); err != nil {
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": err.Error()})
@@ -243,10 +253,10 @@ func (h *Handler) handleRemoteNativeProxyStart(w http.ResponseWriter, r *http.Re
 		"protocol":         dbProtocol,
 		"proxy_host":       publicHost,
 		"proxy_port":       entry.ListenPort,
-		"allowed_ip":       sourceIP,
+		"allowed_ip":       allowedIP,
 		"expires_at":       entry.ExpiresAt,
 		"dispatched_via":   dispatchedVia,
-		"rdp_download_url": fmt.Sprintf("/api/v1/endpoint/remote/rdp/file?session_id=%s&username=%s", sessionID.String(), strings.TrimSpace(req.Username)),
+		"rdp_download_url": fmt.Sprintf("/api/v1/endpoint/remote/rdp/file?session_id=%s&username=%s", url.QueryEscape(sessionID.String()), url.QueryEscape(strings.TrimSpace(req.Username))),
 		"ssh_command":      fmt.Sprintf("ssh -p %d %s@%s", entry.ListenPort, sshUser, publicHost),
 	})
 }
@@ -328,6 +338,7 @@ func (h *Handler) handleRemoteHTML5Start(w http.ResponseWriter, r *http.Request)
 	}
 
 	// Zero-Exposure Light PAM Injection: decrypt credential purely in backend RAM (never sent to browser)
+	var plainPrivKey string
 	if credStr := strings.TrimSpace(req.CredentialID); credStr != "" {
 		credID, cErr := uuid.Parse(credStr)
 		if cErr != nil {
@@ -338,7 +349,7 @@ func (h *Handler) handleRemoteHTML5Start(w http.ResponseWriter, r *http.Request)
 			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "PAM vault unavailable"})
 			return
 		}
-		cred, passEnc, _, gErr := h.pgDB.GetPAMCredentialSecrets(r.Context(), tenant, credID)
+		cred, passEnc, privEnc, gErr := h.pgDB.GetPAMCredentialSecrets(r.Context(), tenant, credID)
 		if gErr != nil || cred == nil {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "saved PAM credential not found"})
 			return
@@ -347,6 +358,14 @@ func (h *Handler) handleRemoteHTML5Start(w http.ResponseWriter, r *http.Request)
 		if dErr != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed decrypting PAM credential"})
 			return
+		}
+		if privEnc != "" {
+			pk, pkErr := h.pamVault.Decrypt(privEnc)
+			if pkErr != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed decrypting PAM private key"})
+				return
+			}
+			plainPrivKey = pk
 		}
 		req.Username = cred.Username
 		req.Password = plainPass
@@ -357,6 +376,7 @@ func (h *Handler) handleRemoteHTML5Start(w http.ResponseWriter, r *http.Request)
 			"protocol":        req.Protocol,
 			"agent_id":        agentID.String(),
 			"mode":            "html5_zero_exposure",
+			"has_private_key": plainPrivKey != "",
 		})
 	}
 
@@ -382,8 +402,12 @@ func (h *Handler) handleRemoteHTML5Start(w http.ResponseWriter, r *http.Request)
 			targetPort = 3389
 		}
 	}
-	if !tunnel.ValidateTunnelTargetPort(targetPort) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "target_port not allowed"})
+	allowedPortsCSV := ""
+	if pamCfg != nil {
+		allowedPortsCSV = pamCfg.AllowedPorts
+	}
+	if !tunnel.ValidateTunnelPortAgainstPolicy(targetPort, allowedPortsCSV) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": fmt.Sprintf("target_port %d is not permitted by remote administration allowlist or PAM policy", targetPort)})
 		return
 	}
 
@@ -417,25 +441,30 @@ func (h *Handler) handleRemoteHTML5Start(w http.ResponseWriter, r *http.Request)
 
 	idleTimeout := tunnel.DefaultIdleTimeout
 	disableClipboard := false
+	maxTenantSessions := 0
 	if pamCfg != nil {
 		if pamCfg.IdleTimeoutMinutes >= 5 {
 			idleTimeout = time.Duration(pamCfg.IdleTimeoutMinutes) * time.Minute
 		}
 		disableClipboard = !pamCfg.EnableClipboard
+		if pamCfg.MaxConcurrentSessions > 0 {
+			maxTenantSessions = pamCfg.MaxConcurrentSessions
+		}
 	}
 
 	ts := &tunnel.Session{
-		ID:          sessionID,
-		TenantSlug:  agent.TenantSlug,
-		AgentID:     agent.ID,
-		AgentUUID:   agent.AgentUUID,
-		Hostname:    agent.Hostname,
-		Protocol:    dbProtocol,
-		TargetPort:  targetPort,
-		CreatedBy:   username,
-		SourceIP:    sourceIP,
-		CreatedAt:   time.Now().UTC(),
-		IdleTimeout: idleTimeout,
+		ID:                sessionID,
+		TenantSlug:        agent.TenantSlug,
+		AgentID:           agent.ID,
+		AgentUUID:         agent.AgentUUID,
+		Hostname:          agent.Hostname,
+		Protocol:          dbProtocol,
+		TargetPort:        targetPort,
+		CreatedBy:         username,
+		SourceIP:          sourceIP,
+		CreatedAt:         time.Now().UTC(),
+		IdleTimeout:       idleTimeout,
+		MaxTenantSessions: maxTenantSessions,
 	}
 	if err := h.tunnelHub.CreateSession(ts); err != nil {
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": err.Error()})
@@ -449,6 +478,7 @@ func (h *Handler) handleRemoteHTML5Start(w http.ResponseWriter, r *http.Request)
 		Protocol:         proto,
 		Username:         req.Username,
 		Password:         req.Password,
+		PrivateKey:       plainPrivKey,
 		Domain:           req.Domain,
 		Width:            req.Width,
 		Height:           req.Height,

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -53,20 +55,49 @@ func ValidateTunnelTargetPort(port int) bool {
 	}
 }
 
+// ValidateTunnelPortAgainstPolicy enforces both the hardcoded safe loopback allowlist
+// and the tenant's configured PAM allowed_ports CSV list (e.g. "22,3389").
+func ValidateTunnelPortAgainstPolicy(port int, allowedCSV string) bool {
+	if !ValidateTunnelTargetPort(port) {
+		return false
+	}
+	trimmed := strings.TrimSpace(allowedCSV)
+	if trimmed == "" {
+		return true
+	}
+	hasValidEntry := false
+	for _, tok := range strings.Split(trimmed, ",") {
+		tok = strings.TrimSpace(tok)
+		if tok == "" {
+			continue
+		}
+		p, err := strconv.Atoi(tok)
+		if err != nil || p <= 0 {
+			continue
+		}
+		hasValidEntry = true
+		if p == port {
+			return true
+		}
+	}
+	return !hasValidEntry
+}
+
 // Session tracks a single audited remote shell or TCP proxy session brokered by the Hub.
 type Session struct {
-	ID          uuid.UUID
-	TenantSlug  string
-	AgentID     uuid.UUID
-	AgentUUID   string
-	Hostname    string
-	Protocol    string // shell, rdp_native, rdp_html5, ssh
-	TargetPort  int
-	CreatedBy   string
-	SourceIP    string
-	CreatedAt   time.Time
-	ConnectedAt *time.Time
-	IdleTimeout time.Duration
+	ID                uuid.UUID
+	TenantSlug        string
+	AgentID           uuid.UUID
+	AgentUUID         string
+	Hostname          string
+	Protocol          string // shell, rdp_native, rdp_html5, ssh
+	TargetPort        int
+	CreatedBy         string
+	SourceIP          string
+	CreatedAt         time.Time
+	ConnectedAt       *time.Time
+	IdleTimeout       time.Duration
+	MaxTenantSessions int // optional per-tenant concurrent session cap from pam_settings (0 = default)
 
 	streamCh chan *websocket.Conn
 
@@ -246,10 +277,17 @@ func (h *Hub) CreateSession(s *Session) error {
 		return errors.New("maximum global concurrent remote sessions reached")
 	}
 	agentCount := 0
+	tenantCount := 0
 	for _, existing := range h.sessions {
 		if existing.AgentUUID == s.AgentUUID {
 			agentCount++
 		}
+		if s.TenantSlug != "" && existing.TenantSlug == s.TenantSlug {
+			tenantCount++
+		}
+	}
+	if s.MaxTenantSessions > 0 && tenantCount >= s.MaxTenantSessions {
+		return fmt.Errorf("maximum concurrent remote sessions (%d) reached for this tenant policy", s.MaxTenantSessions)
 	}
 	if agentCount >= MaxSessionsPerAgent {
 		return errors.New("maximum concurrent remote sessions for this endpoint reached")

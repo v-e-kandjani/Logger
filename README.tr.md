@@ -253,6 +253,12 @@ Valtrivo LogSeal platformunu en son sürüme güncellemek için iki yöntem mevc
 - 🌐 [**Ağ Mimarisi ve Port Gereksinimleri**](docs/PORT_SPECIFICATIONS.tr.md) — Tam port matrisi, veritabanı loopback izolasyonu (PostgreSQL 5432 & ClickHouse 8123/9000), edge proxy daemon WAN çıkışı ve firewall kurulumu.
 - 🚀 [**Yükseltme ve Sıfır Veri Kaybı Bakım Kılavuzu**](UPGRADE.md) — Tek tıkla web güncellemeleri, otomatik yükseltme öncesi veritabanı anlık görüntüleri ve geri alma yönergeleri.
 
+- **v1.16.1** (Aşama 2 — Light PAM, HTML5 Guacamole & PatchMon Tamamlama):
+  - Dahili HTML5 Guacamole köprü dinleyicisi sıkılaştırıldı (yerelde `127.0.0.1:0` bağlama ve `guacd` IP doğrulaması).
+  - Light PAM kasasındaki SSH özel anahtarlarının (`private-key`) HTML5 SSH oturumlarına sunucu taraflı güvenli enjeksiyonu eklendi.
+  - Kiracı bazlı PAM `allowed_ports` ve `max_concurrent_sessions` politikaları tüm uzak kabuk, yerel proxy ve HTML5 RDP/SSH oturumlarında zorunlu kılındı.
+  - PatchMon zamanlanmış görevleri atomik olarak kilitlendi, `ListFleetPatchHosts` sorgusu 6 iç içe sorgudan tek `LEFT JOIN` özet sorgusuna düşürüldü ve `.rdp` indirme URL'lerindeki kullanıcı adları URL-encode edildi.
+
 - **v1.16.0** (Aşama 1 — MSSP Çoklu Kiracı İzolasyonu & Offline Lisans Zorunlu Kılma):
   - Uç nokta grup silme (işlem içi kiracı doğrulaması), politika okuma/atama, Light PAM kasa `agent_id`/`group_id` sahiplik kontrolü ve uzak oturum sonlandırma işlemlerindeki çoklu kiracı sınırları sıkılaştırıldı.
   - Tüm `/api/v1/license/*` yönetim uç noktaları yalnızca Kök Süper Yönetici (`requireRootSuperAdmin`) yetkisine kilitlendi.

@@ -92,7 +92,8 @@ func ComputeNextScheduleRun(now time.Time, frequency string, runHour, dayOfWeek 
 	}
 }
 
-// ListFleetPatchHosts returns PatchMon-style per-host pending update counts across the fleet.
+// ListFleetPatchHosts returns PatchMon-style per-host pending update counts across the fleet
+// using a single aggregated LEFT JOIN instead of per-row correlated subqueries.
 func (db *DB) ListFleetPatchHosts(ctx context.Context, tenantSlug, search string) ([]models.FleetPatchHostSummary, error) {
 	query := `
 		SELECT
@@ -104,14 +105,26 @@ func (db *DB) ListFleetPatchHosts(ctx context.Context, tenantSlug, search string
 			COALESCE(a.kernel_version, ''),
 			COALESCE(a.agent_version, ''),
 			COALESCE(a.status, 'offline'),
-			COALESCE(NULLIF(a.package_manager, ''), COALESCE((SELECT p.package_manager FROM endpoint_patches_current p WHERE p.agent_id = a.id AND p.package_manager != '' LIMIT 1), '')),
-			COALESCE((SELECT COUNT(*) FROM endpoint_patches_current p WHERE p.agent_id = a.id AND p.status = 'missing' AND (p.is_security = TRUE OR p.severity IN ('CRITICAL', 'HIGH'))), 0) AS sec_updates,
-			COALESCE((SELECT COUNT(*) FROM endpoint_patches_current p WHERE p.agent_id = a.id AND p.status = 'missing' AND NOT (p.is_security = TRUE OR p.severity IN ('CRITICAL', 'HIGH'))), 0) AS reg_updates,
-			COALESCE((SELECT COUNT(*) FROM endpoint_patches_current p WHERE p.agent_id = a.id AND p.status = 'missing'), 0) AS total_updates,
-			COALESCE((SELECT COUNT(*) FROM endpoint_patches_current p WHERE p.agent_id = a.id AND p.status = 'installed'), 0) AS installed_cnt,
-			COALESCE((SELECT bool_or(p.requires_reboot) FROM endpoint_patches_current p WHERE p.agent_id = a.id AND p.status IN ('missing', 'pending_reboot')), FALSE) AS reboot_req,
+			COALESCE(NULLIF(a.package_manager, ''), COALESCE(ps.pm, '')),
+			COALESCE(ps.sec_updates, 0) AS sec_updates,
+			COALESCE(ps.reg_updates, 0) AS reg_updates,
+			COALESCE(ps.total_updates, 0) AS total_updates,
+			COALESCE(ps.installed_cnt, 0) AS installed_cnt,
+			COALESCE(ps.reboot_req, FALSE) AS reboot_req,
 			a.last_inventory
 		FROM endpoint_agents a
+		LEFT JOIN (
+			SELECT
+				agent_id,
+				MAX(NULLIF(package_manager, '')) AS pm,
+				COUNT(*) FILTER (WHERE status = 'missing' AND (is_security = TRUE OR severity IN ('CRITICAL', 'HIGH'))) AS sec_updates,
+				COUNT(*) FILTER (WHERE status = 'missing' AND NOT (is_security = TRUE OR severity IN ('CRITICAL', 'HIGH'))) AS reg_updates,
+				COUNT(*) FILTER (WHERE status = 'missing') AS total_updates,
+				COUNT(*) FILTER (WHERE status = 'installed') AS installed_cnt,
+				COALESCE(bool_or(requires_reboot) FILTER (WHERE status IN ('missing', 'pending_reboot')), FALSE) AS reboot_req
+			FROM endpoint_patches_current
+			GROUP BY agent_id
+		) ps ON ps.agent_id = a.id
 		WHERE ($1 = '' OR $1 = 'all' OR a.tenant_slug = $1)
 		  AND ($2 = '' OR a.hostname ILIKE '%' || $2 || '%' OR a.ip_address ILIKE '%' || $2 || '%' OR a.os_name ILIKE '%' || $2 || '%')
 		ORDER BY sec_updates DESC, total_updates DESC, a.hostname ASC
@@ -254,6 +267,18 @@ func (db *DB) RunDuePatchSchedules(ctx context.Context) int {
 	dispatched := 0
 	now := time.Now().UTC()
 	for _, s := range due {
+		// Atomically claim and advance next_run_at BEFORE dispatching tasks so a timeout or
+		// concurrent scheduler tick can never double-dispatch upgrades/reboots to the fleet.
+		next := ComputeNextScheduleRun(now.Add(time.Minute), s.Frequency, s.RunHour, s.DayOfWeek)
+		claimRes, claimErr := db.pool.Exec(ctx, `
+			UPDATE endpoint_patch_schedules
+			SET last_run_at = $1, next_run_at = $2, updated_at = $1
+			WHERE id = $3 AND is_enabled = TRUE AND next_run_at IS NOT NULL AND next_run_at <= $1
+		`, now, next, s.ID)
+		if claimErr != nil || claimRes.RowsAffected() == 0 {
+			continue
+		}
+
 		taskType := "patch_upgrade_security"
 		if s.Scope == "all" {
 			taskType = "patch_upgrade_all"
@@ -297,13 +322,6 @@ func (db *DB) RunDuePatchSchedules(ctx context.Context) int {
 			}
 			agentRows.Close()
 		}
-
-		next := ComputeNextScheduleRun(now.Add(time.Minute), s.Frequency, s.RunHour, s.DayOfWeek)
-		_, _ = db.pool.Exec(ctx, `
-			UPDATE endpoint_patch_schedules
-			SET last_run_at = $1, next_run_at = $2, updated_at = $1
-			WHERE id = $3
-		`, now, next, s.ID)
 	}
 	return dispatched
 }

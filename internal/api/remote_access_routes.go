@@ -110,22 +110,29 @@ func (h *Handler) handleRemoteShellStart(w http.ResponseWriter, r *http.Request)
 	sessionID := uuid.New()
 
 	idleTimeout := tunnel.DefaultIdleTimeout
-	if pamCfg, _ := h.pgDB.GetPAMSettings(r.Context(), tenant); pamCfg != nil && pamCfg.IdleTimeoutMinutes >= 5 {
-		idleTimeout = time.Duration(pamCfg.IdleTimeoutMinutes) * time.Minute
+	maxTenantSessions := 0
+	if pamCfg, _ := h.pgDB.GetPAMSettings(r.Context(), tenant); pamCfg != nil {
+		if pamCfg.IdleTimeoutMinutes >= 5 {
+			idleTimeout = time.Duration(pamCfg.IdleTimeoutMinutes) * time.Minute
+		}
+		if pamCfg.MaxConcurrentSessions > 0 {
+			maxTenantSessions = pamCfg.MaxConcurrentSessions
+		}
 	}
 
 	ts := &tunnel.Session{
-		ID:          sessionID,
-		TenantSlug:  agent.TenantSlug,
-		AgentID:     agent.ID,
-		AgentUUID:   agent.AgentUUID,
-		Hostname:    agent.Hostname,
-		Protocol:    "shell",
-		TargetPort:  0,
-		CreatedBy:   username,
-		SourceIP:    sourceIP,
-		CreatedAt:   time.Now().UTC(),
-		IdleTimeout: idleTimeout,
+		ID:                sessionID,
+		TenantSlug:        agent.TenantSlug,
+		AgentID:           agent.ID,
+		AgentUUID:         agent.AgentUUID,
+		Hostname:          agent.Hostname,
+		Protocol:          "shell",
+		TargetPort:        0,
+		CreatedBy:         username,
+		SourceIP:          sourceIP,
+		CreatedAt:         time.Now().UTC(),
+		IdleTimeout:       idleTimeout,
+		MaxTenantSessions: maxTenantSessions,
 	}
 	if err := h.tunnelHub.CreateSession(ts); err != nil {
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": err.Error()})

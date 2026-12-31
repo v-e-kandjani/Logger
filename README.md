@@ -264,6 +264,12 @@ curl -O -J "http://localhost:8080/api/v1/archives/download?id=<ARCHIVE_ID>&type=
 - 🌐 [**Network Architecture & Port Specifications**](docs/PORT_SPECIFICATIONS.md) — Complete port matrix, database loopback isolation (PostgreSQL 5432 & ClickHouse 8123/9000), edge proxy daemon WAN egress, and firewall setup.
 - 🚀 [**Upgrade & Zero-Data-Loss Maintenance Guide**](UPGRADE.md) — 1-click web upgrades, automated pre-upgrade database snapshots, and rollback instructions.
 
+- **v1.16.1** (Milestone 2 — Light PAM, HTML5 Guacamole & PatchMon Completeness):
+  - Hardened internal HTML5 Guacamole bridge listener (`127.0.0.1:0` when local + peer IP verification against `guacd`).
+  - Added server-side Light PAM SSH private key decryption & injection (`private-key`) into HTML5 SSH sessions.
+  - Enforced per-tenant PAM `allowed_ports` and `max_concurrent_sessions` policies across remote shell, native RDP/SSH proxy, and HTML5 RDP/SSH.
+  - Made PatchMon schedule claiming atomic before dispatch (eliminating duplicate upgrades on timeout), replaced 6 correlated subqueries in `ListFleetPatchHosts` with a single `LEFT JOIN` aggregate, and URL-escaped native `.rdp` download usernames.
+
 - **v1.16.0** (Milestone 1 — MSSP Multi-Tenant Isolation & Offline License Enforcement):
   - Fixed cross-tenant boundary gaps across Endpoint Group deletion (transactional tenant check before detaching members), Endpoint Policy reads/assignments (`GetEndpointPolicy`, `AssignAgentPolicy`, `AssignGroupPolicy`, `ApplyModulePolicyToTargets`), PAM Vault `agent_id`/`group_id` ownership verification, and tenant-scoped Remote Session termination (`FinishRemoteAccessSessionScoped`).
   - Locked all `/api/v1/license/*` management routes to `requireRootSuperAdmin` so sub-tenant admins cannot alter platform licensing.
