@@ -107,3 +107,56 @@ func TestResolveSafeArtifactPathBlocksTraversal(t *testing.T) {
 		t.Fatalf("expected valid support_tar path to resolve, got cat=%s full=%s err=%v", cat, full, err)
 	}
 }
+
+func TestPruneOld5651ArchivesThirtyDays(t *testing.T) {
+	tmp := t.TempDir()
+	archiveDir := filepath.Join(tmp, "archive")
+	oldDir := filepath.Join(archiveDir, "2026", "11", "20")
+	recentDir := filepath.Join(archiveDir, "2026", "12", "25")
+	exportsDir := filepath.Join(archiveDir, "exports", "2026", "11", "20")
+
+	for _, d := range []string{oldDir, recentDir, exportsDir} {
+		if err := os.MkdirAll(d, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	now := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
+	oldTime := now.Add(-42 * 24 * time.Hour)
+	recentTime := now.Add(-7 * 24 * time.Hour)
+
+	oldArch := filepath.Join(oldDir, "logs-20261120-000000-235959.jsonl.gz")
+	oldSidecar := filepath.Join(oldDir, "logs-20261120-000000-235959.sha256")
+	recentArch := filepath.Join(recentDir, "logs-20261225-000000-235959.jsonl.zst")
+	exportFile := filepath.Join(exportsDir, "custom.zip")
+
+	for _, f := range []struct {
+		p string
+		m time.Time
+	}{
+		{oldArch, oldTime},
+		{oldSidecar, now}, // Even with fresh mtime, path date 2026/11/20 is >30d old -> pruned
+		{recentArch, recentTime},
+		{exportFile, oldTime}, // Under exports/ -> skipped by 5651 pruner
+	} {
+		_ = os.WriteFile(f.p, []byte("archive-data-0123456789"), 0644)
+		_ = os.Chtimes(f.p, f.m, f.m)
+	}
+
+	deleted, freed, _ := PruneOld5651Archives(context.Background(), nil, archiveDir, 30, now)
+	if deleted != 2 || freed == 0 {
+		t.Fatalf("expected 2 old 5651 files deleted, got deleted=%d freed=%d", deleted, freed)
+	}
+	if _, err := os.Stat(oldArch); !os.IsNotExist(err) {
+		t.Errorf("expected >30d 5651 archive to be deleted")
+	}
+	if _, err := os.Stat(oldSidecar); !os.IsNotExist(err) {
+		t.Errorf("expected >30d 5651 sidecar to be deleted")
+	}
+	if _, err := os.Stat(recentArch); err != nil {
+		t.Errorf("expected 7d-old 5651 archive to remain: %v", err)
+	}
+	if _, err := os.Stat(exportFile); err != nil {
+		t.Errorf("expected exports/ file to be untouched by 5651 pruner: %v", err)
+	}
+}

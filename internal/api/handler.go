@@ -1234,13 +1234,16 @@ func (h *Handler) handleSettings(w http.ResponseWriter, r *http.Request) {
 		settings["kamusm_provider"] = "adaptive"
 	}
 	if _, ok := settings["archive_interval"]; !ok {
-		settings["archive_interval"] = "hourly"
+		settings["archive_interval"] = "daily"
 	}
 	if _, ok := settings["archive_compression"]; !ok {
 		settings["archive_compression"] = "zstd"
 	}
 	if _, ok := settings["archive_compact_jsonl"]; !ok {
 		settings["archive_compact_jsonl"] = "true"
+	}
+	if _, ok := settings["archive_retention_days"]; !ok {
+		settings["archive_retention_days"] = "30"
 	}
 	if _, ok := settings["storage_fifo_threshold_pct"]; !ok {
 		settings["storage_fifo_threshold_pct"] = "85"

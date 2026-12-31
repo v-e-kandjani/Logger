@@ -11,6 +11,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -24,19 +25,21 @@ const (
 	CompressionGzip = "gzip"
 )
 
-// CompressionSettings controls 5651 archive compression, payload compactness, and interval.
+// CompressionSettings controls 5651 archive compression, payload compactness, interval, and retention.
 type CompressionSettings struct {
-	Format       string `json:"archive_compression"`   // "zstd" (default) or "gzip"
-	CompactJSONL bool   `json:"archive_compact_jsonl"` // true (default): omit duplicate message & empty fields
-	Interval     string `json:"archive_interval"`      // "hourly" (default) or "daily"
+	Format        string `json:"archive_compression"`    // "zstd" (default) or "gzip"
+	CompactJSONL  bool   `json:"archive_compact_jsonl"`  // true (default): omit duplicate message & empty fields
+	Interval      string `json:"archive_interval"`       // "daily" (default) or "hourly"
+	RetentionDays int    `json:"archive_retention_days"` // 30 (default): auto-delete 5651 archives older than N days (0 = keep forever)
 }
 
 // DefaultCompressionSettings returns the recommended high-compression 5651 defaults.
 func DefaultCompressionSettings() CompressionSettings {
 	return CompressionSettings{
-		Format:       CompressionZstd,
-		CompactJSONL: true,
-		Interval:     "hourly",
+		Format:        CompressionZstd,
+		CompactJSONL:  true,
+		Interval:      "daily",
+		RetentionDays: 30,
 	}
 }
 
@@ -58,6 +61,11 @@ func (e *Engine) GetCompressionSettings(ctx context.Context) CompressionSettings
 	}
 	if v := strings.ToLower(strings.TrimSpace(settings["archive_interval"])); v == "daily" || v == "hourly" {
 		cfg.Interval = v
+	}
+	if v := strings.TrimSpace(settings["archive_retention_days"]); v != "" {
+		if d, err := strconv.Atoi(v); err == nil && d >= 0 {
+			cfg.RetentionDays = d
+		}
 	}
 	return cfg
 }

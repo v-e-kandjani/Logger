@@ -253,6 +253,11 @@ Valtrivo LogSeal platformunu en son sürüme güncellemek için iki yöntem mevc
 - 🌐 [**Ağ Mimarisi ve Port Gereksinimleri**](docs/PORT_SPECIFICATIONS.tr.md) — Tam port matrisi, veritabanı loopback izolasyonu (PostgreSQL 5432 & ClickHouse 8123/9000), edge proxy daemon WAN çıkışı ve firewall kurulumu.
 - 🚀 [**Yükseltme ve Sıfır Veri Kaybı Bakım Kılavuzu**](UPGRADE.md) — Tek tıkla web güncellemeleri, otomatik yükseltme öncesi veritabanı anlık görüntüleri ve geri alma yönergeleri.
 
+- **v1.17.1** (Varsayılan Günlük 5651 Arşivleme, 30 Günlük Otomatik 5651 Arşiv Temizliği & Tek Seferlik ClickHouse Geçmiş Sıkıştırma):
+  - Varsayılan 5651 arşivleme aralığı **Günlük (Daily)** olarak değiştirildi ve mevcut kurulumlar için tek seferlik otomatik geçiş eklendi.
+  - 30 günden eski 5651 arşivlerini (`.jsonl.gz`/`.jsonl.zst`, `.sha256`/`.zd`/`.tst` yan dosyaları, boş tarih klasörleri ve PostgreSQL kayıtları dahil) açılışta, günlük arka plan görevinde ve isteğe bağlı butonla silen yapılandırılabilir **30 günlük saklama politikası** (`archive_retention_days`, varsayılan `30`, `0` = sınırsız) eklendi.
+  - Güncelleme sonrası bir kez çalışan **otomatik kademeli ClickHouse geçmiş veri sıkıştırma görevi** eklendi (`ch_retroactive_compact_v1` ile işaretlenir, canlı ilerleme **Depolama & Kapasite → Sıkıştırma** sekmesinden izlenebilir).
+
 - **v1.17.0** (Derin Çok Katmanlı Depolama Sıkıştırması & Diskteki Mevcut Verilerin Geriye Dönük Küçültülmesi):
   - **5651 Yasal Arşivleri (Zstandard `.jsonl.zst` + Kompakt JSONL + Günlük Seçeneği):** Varsayılan 5651 arşiv motoru (`internal/archive/compression.go`, `engine.go`, `sealer.go`) `gzip -9` yerine Zstandard (`4 MiB` pencere — ~%30–45 daha küçük ve ~5x daha hızlı) ve kompakt JSONL (`raw_message` birebir korunarak çift `message` ve boş alanlar çıkarılır) formatına geçirildi; Saatlik/Günlük arşivleme seçimi eklendi. Eski `.jsonl.gz` arşivleri için tam geriye dönük indirme/doğrulama uyumluluğu korundu.
   - **Mevcut ClickHouse Verilerinin Sıkıştırılması (`GET/POST /api/v1/system/storage/compact-history`):** Eski kayıtlardaki çift `message` kopyalarını temizleyen (`raw_message` 5651 için birebir korunur), 7 günden eski parçalara `ZSTD(3)` soğuk katman sıkıştırmasını uygulayan, aylık bölümleri sırayla sıkıştıran ve `system.*_log` tablolarını boşaltan kademeli arka plan görevi eklendi.

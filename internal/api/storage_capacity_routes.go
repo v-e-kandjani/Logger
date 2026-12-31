@@ -186,6 +186,132 @@ func PruneExpiredCustomExportsAndReports(
 	return deletedFiles, freedBytes, expiredHistory
 }
 
+// Default5651ArchiveRetentionDays is the default rolling retention window for on-disk 5651 archives.
+const Default5651ArchiveRetentionDays = 30
+
+// parseArchivePathDate extracts YYYY/MM/DD or YYYY-MM-DD / YYYYMMDD date hints from an archive path when available.
+func parseArchivePathDate(relSlash string) (time.Time, bool) {
+	parts := strings.Split(relSlash, "/")
+	for i := 0; i+2 < len(parts); i++ {
+		if len(parts[i]) == 4 && len(parts[i+1]) == 2 && len(parts[i+2]) == 2 {
+			if t, err := time.Parse("2006/01/02", parts[i]+"/"+parts[i+1]+"/"+parts[i+2]); err == nil {
+				return t.UTC(), true
+			}
+		}
+	}
+	base := filepath.Base(relSlash)
+	for i := 0; i+10 <= len(base); i++ {
+		seg := base[i : i+10]
+		if seg[4] == '-' && seg[7] == '-' {
+			if t, err := time.Parse("2006-01-02", seg); err == nil {
+				return t.UTC(), true
+			}
+		}
+	}
+	for i := 0; i+8 <= len(base); i++ {
+		seg := base[i : i+8]
+		if seg[0] == '2' && seg[1] == '0' {
+			if t, err := time.Parse("20060102", seg); err == nil {
+				return t.UTC(), true
+			}
+		}
+	}
+	return time.Time{}, false
+}
+
+// PruneOld5651Archives deletes 5651 archive files (and their .sha256/.zd/.tst/manifest sidecars)
+// older than retentionDays from archiveDir (excluding exports/), plus expired log_archives rows in PostgreSQL.
+// When retentionDays <= 0, no 5651 archives are auto-deleted.
+func PruneOld5651Archives(ctx context.Context, pgDB *postgres.DB, archiveDir string, retentionDays int, now time.Time) (int, uint64, int64) {
+	if retentionDays <= 0 || strings.TrimSpace(archiveDir) == "" {
+		return 0, 0, 0
+	}
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	cutoff := now.Add(-time.Duration(retentionDays) * 24 * time.Hour)
+	cleanRoot := filepath.Clean(archiveDir)
+	if _, err := os.Stat(cleanRoot); err != nil {
+		return 0, 0, 0
+	}
+	exportsPrefix := filepath.Clean(filepath.Join(cleanRoot, "exports")) + string(os.PathSeparator)
+
+	var deletedFiles int
+	var freedBytes uint64
+	var dirs []string
+
+	_ = filepath.WalkDir(cleanRoot, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d == nil {
+			return nil
+		}
+		cleanPath := filepath.Clean(path)
+		if cleanPath == filepath.Clean(filepath.Join(cleanRoot, "exports")) || strings.HasPrefix(cleanPath, exportsPrefix) {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.IsDir() {
+			if cleanPath != cleanRoot {
+				dirs = append(dirs, cleanPath)
+			}
+			return nil
+		}
+		info, iErr := d.Info()
+		if iErr != nil {
+			return nil
+		}
+		fileDate := info.ModTime().UTC()
+		if rel, rErr := filepath.Rel(cleanRoot, cleanPath); rErr == nil {
+			if parsedDate, ok := parseArchivePathDate(filepath.ToSlash(rel)); ok {
+				// Use end-of-day for folder/filename date so the 30th day stays intact
+				endOfParsedDay := parsedDate.Add(24 * time.Hour)
+				if endOfParsedDay.Before(fileDate) {
+					fileDate = endOfParsedDay
+				}
+			}
+		}
+		if fileDate.Before(cutoff) {
+			sz := uint64(info.Size())
+			if rmErr := os.Remove(cleanPath); rmErr == nil {
+				deletedFiles++
+				freedBytes += sz
+				if pgDB != nil {
+					pgDB.DeleteArchiveByPath(ctx, cleanPath)
+				}
+			}
+		}
+		return nil
+	})
+
+	// Remove empty YYYY/MM/DD subdirectories deepest-first
+	sort.Slice(dirs, func(i, j int) bool { return len(dirs[i]) > len(dirs[j]) })
+	for _, dir := range dirs {
+		_ = os.Remove(dir)
+	}
+
+	var dbDeleted int64
+	if pgDB != nil {
+		dbDeleted = pgDB.DeleteArchivesOlderThan(ctx, cutoff)
+	}
+	return deletedFiles, freedBytes, dbDeleted
+}
+
+func (h *Handler) resolve5651RetentionDays(ctx context.Context) int {
+	days := Default5651ArchiveRetentionDays
+	if h.pgDB == nil {
+		return days
+	}
+	if settings, err := h.pgDB.GetSettings(ctx); err == nil && settings != nil {
+		if v := strings.TrimSpace(settings["archive_retention_days"]); v != "" {
+			if parsed, pErr := strconv.Atoi(v); pErr == nil && parsed >= 0 {
+				days = parsed
+			}
+		}
+	}
+	return days
+}
+
 // collectStoredArtifactFiles walks exports, support TAR bundles, custom reports, and 5651 archives.
 func collectStoredArtifactFiles(archiveDir, supportDir, reportsDir string, now time.Time) []StoredArtifactFile {
 	if now.IsZero() {
@@ -545,6 +671,28 @@ func (h *Handler) handleStorageFileDelete(w http.ResponseWriter, r *http.Request
 			"action":          "purge_expired_reports",
 		})
 		return
+
+	case "purge_old_5651_archives":
+		retDays := h.resolve5651RetentionDays(r.Context())
+		if retDays <= 0 {
+			retDays = Default5651ArchiveRetentionDays
+		}
+		deleted, freed, dbRows := PruneOld5651Archives(r.Context(), h.pgDB, archiveDir, retDays, time.Now().UTC())
+		h.recordAudit(r, "STORAGE_BULK_PURGE", "system/storage/5651_archives", "SUCCESS", map[string]interface{}{
+			"action":         "purge_old_5651_archives",
+			"retention_days": retDays,
+			"deleted_files":  deleted,
+			"freed_bytes":    freed,
+			"db_rows":        dbRows,
+		})
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"deleted_count":  deleted,
+			"freed_bytes":    freed,
+			"db_rows":        dbRows,
+			"retention_days": retDays,
+			"action":         "purge_old_5651_archives",
+		})
+		return
 	}
 
 	// Single-file delete
@@ -609,6 +757,8 @@ func (h *Handler) handleStorageOptimize(w http.ResponseWriter, r *http.Request) 
 	delCustom, freedCustom, expHist := PruneExpiredCustomExportsAndReports(
 		ctx, h.pgDB, h.resolveArchiveDir(), resolveCustomReportsDir(), CustomReportRetention, time.Now().UTC(),
 	)
+	retDays := h.resolve5651RetentionDays(ctx)
+	delOld5651, freedOld5651, _ := PruneOld5651Archives(ctx, h.pgDB, h.resolveArchiveDir(), retDays, time.Now().UTC())
 
 	if chErr != nil && chRes == nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": chErr.Error()})
@@ -616,13 +766,16 @@ func (h *Handler) handleStorageOptimize(w http.ResponseWriter, r *http.Request) 
 	}
 
 	actions := []string{}
-	reclaimed := int64(freedCustom)
+	reclaimed := int64(freedCustom) + int64(freedOld5651)
 	if chRes != nil {
 		actions = append(actions, chRes.Actions...)
 		reclaimed += chRes.ReclaimedBytes
 	}
 	if delCustom > 0 || expHist > 0 {
 		actions = append(actions, fmt.Sprintf("Auto-purged %d expired (>4d) custom export/report file(s) and %d report history entry(ies)", delCustom, expHist))
+	}
+	if delOld5651 > 0 {
+		actions = append(actions, fmt.Sprintf("Pruned %d 5651 archive file(s) older than %d days (%d bytes freed)", delOld5651, retDays, freedOld5651))
 	}
 
 	h.recordAudit(r, "STORAGE_OPTIMIZED", "system/storage", "SUCCESS", map[string]interface{}{
@@ -653,9 +806,56 @@ func (h *Handler) startStorageHygieneLoop(ctx context.Context) {
 			initTimer.Stop()
 			return
 		case <-initTimer.C:
+			// One-time migration: switch existing default interval from hourly -> daily once
+			if h.pgDB != nil {
+				mCtx, mCancel := context.WithTimeout(ctx, 5*time.Second)
+				if settings, err := h.pgDB.GetSettings(mCtx); err == nil && settings != nil {
+					if settings["archive_daily_default_v1"] != "done" {
+						_ = h.pgDB.SaveSetting(mCtx, "archive_interval", "daily")
+						if strings.TrimSpace(settings["archive_retention_days"]) == "" {
+							_ = h.pgDB.SaveSetting(mCtx, "archive_retention_days", strconv.Itoa(Default5651ArchiveRetentionDays))
+						}
+						_ = h.pgDB.SaveSetting(mCtx, "archive_daily_default_v1", "done")
+						log.Printf("[Storage Hygiene] Migrated default 5651 archive interval to daily and retention to %d days", Default5651ArchiveRetentionDays)
+					}
+				}
+				mCancel()
+			}
+
 			del, freed, hist := PruneExpiredCustomExportsAndReports(ctx, h.pgDB, h.resolveArchiveDir(), resolveCustomReportsDir(), CustomReportRetention, time.Now().UTC())
 			if del > 0 || hist > 0 {
 				log.Printf("[Storage Hygiene] Startup 4-day cleanup removed %d custom export/report file(s) (%d bytes) and %d expired report records", del, freed, hist)
+			}
+
+			retDays := h.resolve5651RetentionDays(ctx)
+			del5651, freed5651, db5651 := PruneOld5651Archives(ctx, h.pgDB, h.resolveArchiveDir(), retDays, time.Now().UTC())
+			if del5651 > 0 || db5651 > 0 {
+				log.Printf("[Storage Hygiene] Startup %d-day 5651 retention removed %d file(s) (%d bytes) and %d catalog row(s)", retDays, del5651, freed5651, db5651)
+			}
+
+			// One-time throttled ClickHouse historical compaction (runs once on upgrade to deduplicate & ZSTD(3)-compact existing parts)
+			if h.chClient != nil && h.pgDB != nil {
+				cCtx, cCancel := context.WithTimeout(ctx, 5*time.Second)
+				alreadyDone := false
+				if settings, err := h.pgDB.GetSettings(cCtx); err == nil && settings != nil && settings["ch_retroactive_compact_v1"] == "done" {
+					alreadyDone = true
+				}
+				cCancel()
+				if !alreadyDone {
+					go func() {
+						delay := time.NewTimer(30 * time.Second)
+						select {
+						case <-ctx.Done():
+							delay.Stop()
+							return
+						case <-delay.C:
+							started, _ := h.startClickHouseHistoricalCompactionJob(true)
+							if started {
+								log.Printf("[Storage Hygiene] Triggered one-time throttled ClickHouse historical compaction job")
+							}
+						}
+					}()
+				}
 			}
 		}
 
@@ -674,16 +874,21 @@ func (h *Handler) startStorageHygieneLoop(ctx context.Context) {
 					log.Printf("[Storage Hygiene] 4-day auto-expiry removed %d custom export/report file(s) (%d bytes) and %d expired report records", del, freed, hist)
 				}
 			case <-dailyTicker.C:
+				retDays := h.resolve5651RetentionDays(ctx)
+				del5651, freed5651, db5651 := PruneOld5651Archives(ctx, h.pgDB, h.resolveArchiveDir(), retDays, time.Now().UTC())
+				if del5651 > 0 || db5651 > 0 {
+					log.Printf("[Storage Hygiene] Daily %d-day 5651 retention removed %d file(s) (%d bytes) and %d catalog row(s)", retDays, del5651, freed5651, db5651)
+				}
 				if h.pgDB == nil {
 					continue
 				}
 				runCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 				res, _ := h.pgDB.PruneOperationalTables(runCtx, 30, 90, 180)
 				cancel()
-				total := res.TasksDeleted + res.SessionsDeleted + res.FIMEventsPruned + res.USBEventsPruned
+				total := res.TasksDeleted + res.SessionsDeleted + res.FIMEventsPruned + res.USBEventsPruned + res.NetConnsPruned + res.DNSQueriesPruned
 				if total > 0 {
-					log.Printf("[Storage Hygiene] Pruned %d expired PostgreSQL operational rows (tasks=%d, sessions=%d, fim=%d, usb=%d)",
-						total, res.TasksDeleted, res.SessionsDeleted, res.FIMEventsPruned, res.USBEventsPruned)
+					log.Printf("[Storage Hygiene] Pruned %d expired PostgreSQL operational rows (tasks=%d, sessions=%d, fim=%d, usb=%d, net=%d, dns=%d)",
+						total, res.TasksDeleted, res.SessionsDeleted, res.FIMEventsPruned, res.USBEventsPruned, res.NetConnsPruned, res.DNSQueriesPruned)
 				}
 			}
 		}

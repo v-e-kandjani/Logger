@@ -185,7 +185,7 @@ func DefaultConfig() *Config {
 		Archive: ArchiveConfig{
 			Enabled:         true,
 			StoragePath:     "/opt/syslog-platform/archive",
-			Interval:        "hourly",
+			Interval:        "daily",
 			ScheduleMinutes: 5,
 			HashAlgorithm:   "SHA-256",
 		},

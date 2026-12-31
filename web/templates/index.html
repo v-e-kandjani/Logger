@@ -5,12 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Valtrivo LogSeal - Merkezi Log Yönetimi ve Zaman Damgalama</title>
     <link rel="icon" type="image/svg+xml" href="/static/images/favicon.svg">
-    <link rel="stylesheet" href="/static/css/tokens.css?v=1.17.0">
-    <link rel="stylesheet" href="/static/css/theme.css?v=1.17.0">
-    <link rel="stylesheet" href="/static/css/dashboard.css?v=1.17.0">
-    <link rel="stylesheet" href="/static/css/components.css?v=1.17.0">
-    <link rel="stylesheet" href="/static/css/endpoint.css?v=1.17.0">
-    <link rel="stylesheet" href="/static/css/reports.css?v=1.17.0">
+    <link rel="stylesheet" href="/static/css/tokens.css?v=1.17.1">
+    <link rel="stylesheet" href="/static/css/theme.css?v=1.17.1">
+    <link rel="stylesheet" href="/static/css/dashboard.css?v=1.17.1">
+    <link rel="stylesheet" href="/static/css/components.css?v=1.17.1">
+    <link rel="stylesheet" href="/static/css/endpoint.css?v=1.17.1">
+    <link rel="stylesheet" href="/static/css/reports.css?v=1.17.1">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
@@ -25,7 +25,7 @@
                     <img id="sidebar-brand-logo" src="/static/images/logo.svg" width="34" height="34" alt="Valtrivo LogSeal" style="display: block;">
                 </div>
                 <div class="brand-text">
-                    <h2>Valtrivo LogSeal <span class="badge badge-secondary" id="brand-version" style="font-size: 10px; font-weight: 600; vertical-align: middle;">v1.17.0</span></h2>
+                    <h2>Valtrivo LogSeal <span class="badge badge-secondary" id="brand-version" style="font-size: 10px; font-weight: 600; vertical-align: middle;">v1.17.1</span></h2>
                     <span style="font-size: 11px; color: var(--text-muted); display: block; margin-top: 2px;" data-i18n="app_subtitle">Merkezi Log Yönetimi ve Zaman Damgalama</span>
                     <span style="font-size: 10px; color: var(--accent); display: block; font-style: italic; margin-top: 2px;" data-i18n="app_tagline">“Her kayıt, zamanıyla kanıt.”</span>
                 </div>
@@ -907,9 +907,13 @@
                                             <div>
                                                 <label style="font-size: 11px; color: var(--text-muted); display: block; margin-bottom: 4px;" data-i18n="cap_comp_int_lbl">5651 Arşivleme Aralığı</label>
                                                 <select class="input" id="comp-archive-interval" style="width: 100%;">
+                                                    <option value="daily" selected data-i18n="cap_comp_int_daily">Günlük (Varsayılan — günde 1 dosya, ~%15 daha küçük)</option>
                                                     <option value="hourly" data-i18n="cap_comp_int_hourly">Saatlik (Günde 24 dosya)</option>
-                                                    <option value="daily" data-i18n="cap_comp_int_daily">Günlük (Günde 1 dosya — ek ~%15 daha küçük)</option>
                                                 </select>
+                                            </div>
+                                            <div>
+                                                <label style="font-size: 11px; color: var(--text-muted); display: block; margin-bottom: 4px;" data-i18n="cap_comp_ret_lbl">5651 Arşiv Saklama (Gün, 0=Sınırsız)</label>
+                                                <input type="number" class="input" id="comp-archive-retention-days" min="0" max="3650" value="30" style="width: 100%;">
                                             </div>
                                             <label style="display: flex; align-items: center; gap: 8px; font-size: 12px; cursor: pointer; padding: 6px 8px; border: 1px solid var(--border-color); border-radius: 6px;">
                                                 <input type="checkbox" id="comp-archive-compact" checked style="width: 15px; height: 15px; accent-color: var(--primary);">
@@ -950,7 +954,10 @@
                                                 </label>
                                                 <div id="comp-arch-result" style="font-size: 11px; margin-top: 6px; color: #34d399;"></div>
                                             </div>
-                                            <button type="button" class="btn btn-sm btn-outline" id="btn-recompress-archives" onclick="runRecompressExistingArchives()" style="border-color: rgba(16,185,129,0.45); color: #34d399;" data-i18n="cap_btn_recompress_arch">Eski .gz Arşivleri .zst Olarak Sıkıştır</button>
+                                            <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                                                <button type="button" class="btn btn-sm btn-outline" id="btn-recompress-archives" onclick="runRecompressExistingArchives()" style="border-color: rgba(16,185,129,0.45); color: #34d399;" data-i18n="cap_btn_recompress_arch">Eski .gz Arşivleri .zst Olarak Sıkıştır</button>
+                                                <button type="button" class="btn btn-sm btn-outline" onclick="purgeStoredArtifactGroup('purge_old_5651_archives')" style="border-color: rgba(239,68,68,0.45); color: #f87171;" data-i18n="cap_btn_purge_old_5651">30 Günden Eski 5651 Arşivleri Sil</button>
+                                            </div>
                                         </div>
 
                                         <!-- 3. PostgreSQL Existing Data Cleanup & VACUUM -->
@@ -4220,8 +4227,8 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
                             <div class="form-group">
                                 <label>Archive Interval</label>
                                 <select class="input" id="setting-archive-interval">
-                                    <option value="hourly">Hourly (Recommended for Law 5651)</option>
-                                    <option value="daily">Daily</option>
+                                    <option value="daily" selected>Daily (Default — Higher Compression)</option>
+                                    <option value="hourly">Hourly</option>
                                 </select>
                             </div>
                             <div class="form-group">
@@ -5128,7 +5135,7 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
                 <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); margin-bottom: 20px;">
                     <div class="stat-card">
                         <div class="stat-header" data-i18n="upd_stat_installed_ver">Installed Version</div>
-                        <div class="stat-value" id="upd-current-version" style="font-size: 1.5rem;">v1.17.0</div>
+                        <div class="stat-value" id="upd-current-version" style="font-size: 1.5rem;">v1.17.1</div>
                         <div class="stat-sub">Valtrivo LogSeal Platform</div>
                     </div>
                     <div class="stat-card">
@@ -10163,14 +10170,14 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
         </div>
     </div>
 
-    <script src="/static/js/marked.min.js?v=1.17.0"></script>
-    <script src="/static/js/translations.js?v=1.17.0"></script>
-    <script src="/static/js/remote-terminal.js?v=1.17.0"></script>
-    <script src="/static/js/remote-rdp.js?v=1.17.0"></script>
-    <script src="/static/js/fim-dlp-policy.js?v=1.17.0"></script>
-    <script src="/static/js/pam-vault.js?v=1.17.0"></script>
-    <script src="/static/js/app.js?v=1.17.0"></script>
-    <script src="/static/js/license.js?v=1.17.0"></script>
-    <script src="/static/js/storage-capacity.js?v=1.17.0"></script>
+    <script src="/static/js/marked.min.js?v=1.17.1"></script>
+    <script src="/static/js/translations.js?v=1.17.1"></script>
+    <script src="/static/js/remote-terminal.js?v=1.17.1"></script>
+    <script src="/static/js/remote-rdp.js?v=1.17.1"></script>
+    <script src="/static/js/fim-dlp-policy.js?v=1.17.1"></script>
+    <script src="/static/js/pam-vault.js?v=1.17.1"></script>
+    <script src="/static/js/app.js?v=1.17.1"></script>
+    <script src="/static/js/license.js?v=1.17.1"></script>
+    <script src="/static/js/storage-capacity.js?v=1.17.1"></script>
 </body>
 </html>

@@ -42,7 +42,7 @@ postgres:
 archive:
   enabled: true
   storage_path: "/tmp/syslog-archive"
-  interval: "hourly"
+  interval: "daily"
   schedule_minutes: 5
   hash_algorithm: "SHA-256"
 

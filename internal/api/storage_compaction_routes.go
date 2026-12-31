@@ -3,7 +3,9 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -59,6 +61,11 @@ func (h *Handler) handleStorageCompressionSettings(w http.ResponseWriter, r *htt
 				if v := strings.ToLower(strings.TrimSpace(settings["archive_interval"])); v == "daily" || v == "hourly" {
 					cfg.Interval = v
 				}
+				if v := strings.TrimSpace(settings["archive_retention_days"]); v != "" {
+					if d, err := strconv.Atoi(v); err == nil && d >= 0 {
+						cfg.RetentionDays = d
+					}
+				}
 			}
 		}
 		writeJSON(w, http.StatusOK, cfg)
@@ -75,7 +82,11 @@ func (h *Handler) handleStorageCompressionSettings(w http.ResponseWriter, r *htt
 		}
 		intVal := strings.ToLower(strings.TrimSpace(req.Interval))
 		if intVal != "hourly" && intVal != "daily" {
-			intVal = "hourly"
+			intVal = "daily"
+		}
+		retDays := req.RetentionDays
+		if retDays < 0 {
+			retDays = 30
 		}
 		compactStr := "true"
 		if !req.CompactJSONL {
@@ -83,9 +94,10 @@ func (h *Handler) handleStorageCompressionSettings(w http.ResponseWriter, r *htt
 		}
 		if h.pgDB != nil {
 			for k, v := range map[string]string{
-				"archive_compression":   fmtVal,
-				"archive_compact_jsonl": compactStr,
-				"archive_interval":      intVal,
+				"archive_compression":    fmtVal,
+				"archive_compact_jsonl":  compactStr,
+				"archive_interval":       intVal,
+				"archive_retention_days": strconv.Itoa(retDays),
 			} {
 				if err := h.pgDB.SaveSetting(ctx, k, v); err != nil {
 					writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed saving compression settings: " + err.Error()})
@@ -94,19 +106,89 @@ func (h *Handler) handleStorageCompressionSettings(w http.ResponseWriter, r *htt
 			}
 		}
 		h.recordAudit(r, "STORAGE_COMPRESSION_SETTINGS_UPDATED", "system/storage/compression-settings", "SUCCESS", map[string]interface{}{
-			"archive_compression":   fmtVal,
-			"archive_compact_jsonl": req.CompactJSONL,
-			"archive_interval":      intVal,
+			"archive_compression":    fmtVal,
+			"archive_compact_jsonl":  req.CompactJSONL,
+			"archive_interval":       intVal,
+			"archive_retention_days": retDays,
 		})
 		writeJSON(w, http.StatusOK, archive.CompressionSettings{
-			Format:       fmtVal,
-			CompactJSONL: req.CompactJSONL,
-			Interval:     intVal,
+			Format:        fmtVal,
+			CompactJSONL:  req.CompactJSONL,
+			Interval:      intVal,
+			RetentionDays: retDays,
 		})
 
 	default:
 		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
 	}
+}
+
+// startClickHouseHistoricalCompactionJob launches the throttled ClickHouse historical compaction job
+// if not already running. Returns (started, currentStatus).
+func (h *Handler) startClickHouseHistoricalCompactionJob(markSettingDone bool) (bool, CompactionJobStatus) {
+	if h.chClient == nil {
+		return false, getCompactionJobStatus()
+	}
+	compactionJobMu.Lock()
+	if compactionJob.State == "running" {
+		snap := compactionJob
+		compactionJobMu.Unlock()
+		return false, snap
+	}
+	now := time.Now().UTC()
+	compactionJob = CompactionJobStatus{
+		State:     "running",
+		Stage:     "init",
+		Percent:   2,
+		Message:   "Starting throttled ClickHouse historical compaction...",
+		StartedAt: &now,
+	}
+	snap := compactionJob
+	compactionJobMu.Unlock()
+
+	go func() {
+		jobCtx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+		defer cancel()
+
+		res, err := h.chClient.CompactHistoricalData(jobCtx, func(stage string, pct int, msg string) {
+			compactionJobMu.Lock()
+			compactionJob.Stage = stage
+			compactionJob.Percent = pct
+			compactionJob.Message = msg
+			compactionJobMu.Unlock()
+		})
+
+		fin := time.Now().UTC()
+		compactionJobMu.Lock()
+		compactionJob.FinishedAt = &fin
+		compactionJob.Result = res
+		if err != nil {
+			compactionJob.State = "failed"
+			compactionJob.Error = err.Error()
+		} else {
+			compactionJob.State = "completed"
+			compactionJob.Percent = 100
+			compactionJob.Stage = "done"
+			compactionJob.Message = "Historical ClickHouse compaction completed"
+		}
+		compactionJobMu.Unlock()
+
+		if err == nil {
+			if res != nil {
+				log.Printf("[Storage Compaction] ClickHouse historical compaction finished: before=%d after=%d reclaimed=%d deduped=%d partitions=%d",
+					res.BytesBefore, res.BytesAfter, res.ReclaimedBytes, res.DedupedRows, res.PartitionsCompacted)
+			}
+			if markSettingDone && h.pgDB != nil {
+				sCtx, sCancel := context.WithTimeout(context.Background(), 5*time.Second)
+				_ = h.pgDB.SaveSetting(sCtx, "ch_retroactive_compact_v1", "done")
+				sCancel()
+			}
+		} else {
+			log.Printf("[Storage Compaction] ClickHouse historical compaction error: %v", err)
+		}
+	}()
+
+	return true, snap
 }
 
 // handleStorageCompactHistory runs or reports status of the throttled ClickHouse historical compaction job.
@@ -123,57 +205,16 @@ func (h *Handler) handleStorageCompactHistory(w http.ResponseWriter, r *http.Req
 			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "ClickHouse client unavailable"})
 			return
 		}
-		compactionJobMu.Lock()
-		if compactionJob.State == "running" {
-			snap := compactionJob
-			compactionJobMu.Unlock()
+		started, snap := h.startClickHouseHistoricalCompactionJob(true)
+		if !started {
 			writeJSON(w, http.StatusConflict, map[string]interface{}{
 				"error":  "historical compaction job is already running",
 				"status": snap,
 			})
 			return
 		}
-		now := time.Now().UTC()
-		compactionJob = CompactionJobStatus{
-			State:     "running",
-			Stage:     "init",
-			Percent:   2,
-			Message:   "Starting throttled ClickHouse historical compaction...",
-			StartedAt: &now,
-		}
-		compactionJobMu.Unlock()
-
 		h.recordAudit(r, "STORAGE_COMPACT_HISTORY_STARTED", "system/storage/compact-history", "SUCCESS", nil)
-
-		go func() {
-			jobCtx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
-			defer cancel()
-
-			res, err := h.chClient.CompactHistoricalData(jobCtx, func(stage string, pct int, msg string) {
-				compactionJobMu.Lock()
-				compactionJob.Stage = stage
-				compactionJob.Percent = pct
-				compactionJob.Message = msg
-				compactionJobMu.Unlock()
-			})
-
-			fin := time.Now().UTC()
-			compactionJobMu.Lock()
-			compactionJob.FinishedAt = &fin
-			compactionJob.Result = res
-			if err != nil {
-				compactionJob.State = "failed"
-				compactionJob.Error = err.Error()
-			} else {
-				compactionJob.State = "completed"
-				compactionJob.Percent = 100
-				compactionJob.Stage = "done"
-				compactionJob.Message = "Historical ClickHouse compaction completed"
-			}
-			compactionJobMu.Unlock()
-		}()
-
-		writeJSON(w, http.StatusAccepted, getCompactionJobStatus())
+		writeJSON(w, http.StatusAccepted, snap)
 
 	default:
 		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)

@@ -111,9 +111,11 @@
             const fmtEl = document.getElementById('comp-archive-format');
             const intEl = document.getElementById('comp-archive-interval');
             const cmpEl = document.getElementById('comp-archive-compact');
+            const retEl = document.getElementById('comp-archive-retention-days');
             if (fmtEl && cfg.archive_compression) fmtEl.value = cfg.archive_compression;
             if (intEl && cfg.archive_interval) intEl.value = cfg.archive_interval;
             if (cmpEl && typeof cfg.archive_compact_jsonl === 'boolean') cmpEl.checked = cfg.archive_compact_jsonl;
+            if (retEl && cfg.archive_retention_days != null) retEl.value = cfg.archive_retention_days;
         } catch (e) {
             console.error('Failed loading compression settings:', e);
         }
@@ -123,10 +125,12 @@
         const btn = document.getElementById('btn-save-comp-settings');
         if (btn) btn.disabled = true;
         try {
+            const retRaw = parseInt(document.getElementById('comp-archive-retention-days')?.value ?? '30', 10);
             const payload = {
                 archive_compression: document.getElementById('comp-archive-format')?.value || 'zstd',
-                archive_interval: document.getElementById('comp-archive-interval')?.value || 'hourly',
-                archive_compact_jsonl: !!document.getElementById('comp-archive-compact')?.checked
+                archive_interval: document.getElementById('comp-archive-interval')?.value || 'daily',
+                archive_compact_jsonl: !!document.getElementById('comp-archive-compact')?.checked,
+                archive_retention_days: isNaN(retRaw) || retRaw < 0 ? 30 : retRaw
             };
             const res = await fetch('/api/v1/system/storage/compression-settings', {
                 method: 'PUT',

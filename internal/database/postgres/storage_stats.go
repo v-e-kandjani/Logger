@@ -75,6 +75,18 @@ func (db *DB) DeleteArchiveByPath(ctx context.Context, fullPath string) {
 	_, _ = db.pool.Exec(ctx, `DELETE FROM log_archives WHERE archive_path = $1`, fullPath)
 }
 
+// DeleteArchivesOlderThan removes log_archives rows whose time window ended before cutoff.
+func (db *DB) DeleteArchivesOlderThan(ctx context.Context, cutoff time.Time) int64 {
+	if db == nil || db.pool == nil {
+		return 0
+	}
+	tag, err := db.pool.Exec(ctx, `DELETE FROM log_archives WHERE end_timestamp < $1`, cutoff)
+	if err != nil {
+		return 0
+	}
+	return tag.RowsAffected()
+}
+
 // UpdateArchiveCompressionMetadata updates archive path, compressed byte size, and SHA-256 after safe recompression.
 func (db *DB) UpdateArchiveCompressionMetadata(ctx context.Context, id string, newPath string, newSize int64, newHash string) error {
 	if db == nil || db.pool == nil {
