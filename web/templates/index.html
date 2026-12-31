@@ -5,12 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Valtrivo LogSeal - Merkezi Log Yönetimi ve Zaman Damgalama</title>
     <link rel="icon" type="image/svg+xml" href="/static/images/favicon.svg">
-    <link rel="stylesheet" href="/static/css/tokens.css?v=1.16.1">
-    <link rel="stylesheet" href="/static/css/theme.css?v=1.16.1">
-    <link rel="stylesheet" href="/static/css/dashboard.css?v=1.16.1">
-    <link rel="stylesheet" href="/static/css/components.css?v=1.16.1">
-    <link rel="stylesheet" href="/static/css/endpoint.css?v=1.16.1">
-    <link rel="stylesheet" href="/static/css/reports.css?v=1.16.1">
+    <link rel="stylesheet" href="/static/css/tokens.css?v=1.16.2">
+    <link rel="stylesheet" href="/static/css/theme.css?v=1.16.2">
+    <link rel="stylesheet" href="/static/css/dashboard.css?v=1.16.2">
+    <link rel="stylesheet" href="/static/css/components.css?v=1.16.2">
+    <link rel="stylesheet" href="/static/css/endpoint.css?v=1.16.2">
+    <link rel="stylesheet" href="/static/css/reports.css?v=1.16.2">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
@@ -25,7 +25,7 @@
                     <img id="sidebar-brand-logo" src="/static/images/logo.svg" width="34" height="34" alt="Valtrivo LogSeal" style="display: block;">
                 </div>
                 <div class="brand-text">
-                    <h2>Valtrivo LogSeal <span class="badge badge-secondary" id="brand-version" style="font-size: 10px; font-weight: 600; vertical-align: middle;">v1.16.1</span></h2>
+                    <h2>Valtrivo LogSeal <span class="badge badge-secondary" id="brand-version" style="font-size: 10px; font-weight: 600; vertical-align: middle;">v1.16.2</span></h2>
                     <span style="font-size: 11px; color: var(--text-muted); display: block; margin-top: 2px;" data-i18n="app_subtitle">Merkezi Log Yönetimi ve Zaman Damgalama</span>
                     <span style="font-size: 10px; color: var(--accent); display: block; font-style: italic; margin-top: 2px;" data-i18n="app_tagline">“Her kayıt, zamanıyla kanıt.”</span>
                 </div>
@@ -684,6 +684,155 @@
                                 <div style="display: flex; align-items: center; gap: 8px; background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.3); padding: 8px 14px; border-radius: 8px;">
                                     <span class="status-dot online"></span>
                                     <span style="font-size: 12px; font-weight: 600; color: var(--color-success);" id="fifo-status-indicator" data-i18n="storage_fifo_automated_badge">⚡ Otomatik FIFO Temizleme Devrede (<span id="fifo-threshold-display">85</span>% Eşik)</span>
+                                </div>
+                            </div>
+
+                            <!-- Exact Storage Capacity Intelligence & Interactive Disk Planner -->
+                            <div id="storage-capacity-planner-section" style="margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border-color);">
+                                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px;">
+                                    <h4 style="margin: 0; font-size: 13.5px; font-weight: 600;" data-i18n="cap_section_title">Detaylı Kapasite Analizi &amp; Disk Planlayıcı</h4>
+                                    <button class="btn btn-outline btn-sm" type="button" onclick="loadStorageCapacityPlanner()" data-i18n="cap_btn_refresh">Kapasiteyi Yenile</button>
+                                </div>
+
+                                <!-- Segmented Host Disk Allocation Bar -->
+                                <div style="display: flex; height: 12px; width: 100%; border-radius: 6px; overflow: hidden; background: rgba(255,255,255,0.06); margin-bottom: 8px; border: 1px solid var(--border-color);">
+                                    <div id="seg-ch" style="width: 0%; background: #3b82f6; transition: width 0.3s;"></div>
+                                    <div id="seg-arch" style="width: 0%; background: #10b981; transition: width 0.3s;"></div>
+                                    <div id="seg-pg" style="width: 0%; background: #8b5cf6; transition: width 0.3s;"></div>
+                                    <div id="seg-os" style="width: 0%; background: #64748b; transition: width 0.3s;"></div>
+                                    <div id="seg-free" style="width: 0%; background: rgba(16, 185, 129, 0.22); transition: width 0.3s;"></div>
+                                    <div id="seg-fifo" style="width: 0%; background: rgba(239, 68, 68, 0.35); transition: width 0.3s;"></div>
+                                </div>
+                                <div style="display: flex; flex-wrap: wrap; gap: 14px; font-size: 11px; color: var(--text-muted); margin-bottom: 14px;">
+                                    <span><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:#3b82f6;margin-right:4px;"></span><span data-i18n="cap_leg_ch_lbl">ClickHouse</span>: <strong id="cap-leg-ch" style="color:var(--text-main);">0 B</strong></span>
+                                    <span><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:#10b981;margin-right:4px;"></span><span data-i18n="cap_leg_arch_lbl">5651 Arşivler</span>: <strong id="cap-leg-arch" style="color:var(--text-main);">0 B</strong></span>
+                                    <span><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:#8b5cf6;margin-right:4px;"></span><span data-i18n="cap_leg_pg_lbl">PostgreSQL</span>: <strong id="cap-leg-pg" style="color:var(--text-main);">0 B</strong></span>
+                                    <span><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:#64748b;margin-right:4px;"></span><span data-i18n="cap_leg_os_lbl">Sistem / Diğer</span>: <strong id="cap-leg-os" style="color:var(--text-main);">0 B</strong></span>
+                                    <span><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:rgba(16,185,129,0.5);margin-right:4px;"></span><span data-i18n="cap_leg_free_lbl">Kullanılabilir Boş</span>: <strong id="cap-leg-free" style="color:#10b981;">0 B</strong></span>
+                                    <span><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:rgba(239,68,68,0.6);margin-right:4px;"></span><span data-i18n="cap_leg_fifo_lbl">FIFO Güvenlik Payı</span>: <strong id="cap-leg-fifo" style="color:#f59e0b;">0 B</strong></span>
+                                </div>
+
+                                <!-- Exact Capacity KPIs -->
+                                <div class="storage-metric-grid" style="grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); margin-bottom: 14px;">
+                                    <div class="storage-metric-box">
+                                        <div class="storage-metric-label" data-i18n="cap_kpi_max_events">Toplam Olay Kapasitesi</div>
+                                        <div class="storage-metric-val text-cyan" id="cap-kpi-max-events">-</div>
+                                        <div style="font-size: 11px; color: var(--text-muted);" id="cap-kpi-rem-events">-</div>
+                                    </div>
+                                    <div class="storage-metric-box">
+                                        <div class="storage-metric-label" data-i18n="cap_kpi_bytes_event">Olay Başına Disk Boyutu</div>
+                                        <div class="storage-metric-val text-blue" id="cap-kpi-bytes-event">-</div>
+                                        <div style="font-size: 11px; color: var(--text-muted);" id="cap-kpi-raw-event">-</div>
+                                    </div>
+                                    <div class="storage-metric-box">
+                                        <div class="storage-metric-label" data-i18n="cap_kpi_daily_growth">Günlük Disk Artışı</div>
+                                        <div class="storage-metric-val" id="cap-kpi-daily-growth">-</div>
+                                        <div style="font-size: 11px; color: var(--text-muted);" id="cap-kpi-monthly-growth">-</div>
+                                    </div>
+                                    <div class="storage-metric-box">
+                                        <div class="storage-metric-label" data-i18n="cap_kpi_exact_runway">Tahmini Dolum Süresi</div>
+                                        <div class="storage-metric-val text-green" id="cap-kpi-runway">-</div>
+                                        <div style="font-size: 11px; color: var(--text-muted);" id="cap-kpi-runway-sub">-</div>
+                                    </div>
+                                </div>
+
+                                <!-- Breakdown & Planner Sub-Tabs -->
+                                <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px;">
+                                    <button type="button" class="btn btn-sm btn-outline storage-cap-tab-btn active" data-cap-tab="clickhouse" onclick="switchStorageCapTab('clickhouse')" data-i18n="cap_tab_clickhouse">ClickHouse Tablo, Sütun &amp; İndeksler</button>
+                                    <button type="button" class="btn btn-sm btn-outline storage-cap-tab-btn" data-cap-tab="pg" onclick="switchStorageCapTab('pg')" data-i18n="cap_tab_pg_arch">PostgreSQL &amp; 5651 Arşivler</button>
+                                    <button type="button" class="btn btn-sm btn-outline storage-cap-tab-btn" data-cap-tab="planner" onclick="switchStorageCapTab('planner')" data-i18n="cap_tab_planner">Kapasite Simülatörü (What-If)</button>
+                                </div>
+
+                                <!-- Tab 1: ClickHouse Breakdown & Optimization Hints -->
+                                <div class="storage-cap-tab-body" id="storage-cap-body-clickhouse" style="display: block;">
+                                    <div id="cap-optimization-hints" style="margin-bottom: 12px;"></div>
+                                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px;">
+                                        <div class="table-container" style="max-height: 220px; overflow-y: auto;">
+                                            <table class="data-table" style="font-size: 12px;">
+                                                <thead><tr><th>Table</th><th>Rows</th><th>Disk</th><th>Raw</th><th>Ratio</th><th>Parts</th></tr></thead>
+                                                <tbody id="cap-ch-tables-body"><tr><td colspan="6" class="text-center text-muted">Loading...</td></tr></tbody>
+                                            </table>
+                                        </div>
+                                        <div class="table-container" style="max-height: 220px; overflow-y: auto;">
+                                            <table class="data-table" style="font-size: 12px;">
+                                                <thead><tr><th>Top Columns</th><th>Type</th><th>Disk</th><th>Raw</th><th>Ratio</th><th>Share</th></tr></thead>
+                                                <tbody id="cap-ch-cols-body"><tr><td colspan="6" class="text-center text-muted">Loading...</td></tr></tbody>
+                                            </table>
+                                        </div>
+                                    </div>
+                                    <div class="table-container" style="max-height: 170px; overflow-y: auto; margin-top: 10px;">
+                                        <table class="data-table" style="font-size: 12px;">
+                                            <thead><tr><th>Secondary Index</th><th>Type</th><th>Granularity</th><th>Disk</th><th>Raw</th></tr></thead>
+                                            <tbody id="cap-ch-idx-body"><tr><td colspan="5" class="text-center text-muted">Loading...</td></tr></tbody>
+                                        </table>
+                                    </div>
+                                </div>
+
+                                <!-- Tab 2: PostgreSQL & 5651 Archives -->
+                                <div class="storage-cap-tab-body" id="storage-cap-body-pg" style="display: none;">
+                                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px;">
+                                        <div class="table-container" style="max-height: 240px; overflow-y: auto;">
+                                            <table class="data-table" style="font-size: 12px;">
+                                                <thead><tr><th>PostgreSQL Table</th><th>Live Rows</th><th>Total Size</th></tr></thead>
+                                                <tbody id="cap-pg-tables-body"><tr><td colspan="3" class="text-center text-muted">Loading...</td></tr></tbody>
+                                            </table>
+                                        </div>
+                                        <div style="padding: 12px; border: 1px solid var(--border-color); border-radius: 6px; background: rgba(255,255,255,0.02); font-size: 12px;">
+                                            <div style="font-weight: 600; margin-bottom: 8px;" data-i18n="cap_leg_arch_lbl">5651 Arşivler</div>
+                                            <div style="display:flex; justify-content:space-between; margin-bottom:6px;"><span class="text-muted">Directory</span><span class="mono-code" id="cap-arch-dir">-</span></div>
+                                            <div style="display:flex; justify-content:space-between; margin-bottom:6px;"><span class="text-muted">Files</span><strong id="cap-arch-files">0</strong></div>
+                                            <div style="display:flex; justify-content:space-between;"><span class="text-muted">Total Disk</span><strong id="cap-arch-size">0 B</strong></div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Tab 3: Interactive What-If Capacity Calculator -->
+                                <div class="storage-cap-tab-body" id="storage-cap-body-planner" style="display: none;">
+                                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 12px;">
+                                        <div>
+                                            <label style="font-size: 11px; color: var(--text-muted); display: block; margin-bottom: 4px;" data-i18n="cap_sim_eps_lbl">Hedef EPS (Olay/sn)</label>
+                                            <input type="number" class="input" id="cap-sim-eps" min="1" max="500000" value="150" style="width: 100%;">
+                                        </div>
+                                        <div>
+                                            <label style="font-size: 11px; color: var(--text-muted); display: block; margin-bottom: 4px;" data-i18n="cap_sim_bytes_lbl">Ortalama Ham Olay (Byte)</label>
+                                            <input type="number" class="input" id="cap-sim-bytes" min="50" max="10000" value="420" style="width: 100%;">
+                                        </div>
+                                        <div>
+                                            <label style="font-size: 11px; color: var(--text-muted); display: block; margin-bottom: 4px;" data-i18n="cap_sim_days_lbl">Hedef Saklama (Gün)</label>
+                                            <input type="number" class="input" id="cap-sim-days" min="1" max="3650" value="365" style="width: 100%;">
+                                        </div>
+                                        <div>
+                                            <label style="font-size: 11px; color: var(--text-muted); display: block; margin-bottom: 4px;" data-i18n="cap_sim_profile_lbl">Sıkıştırma Profili</label>
+                                            <select class="input" id="cap-sim-profile" style="width: 100%;">
+                                                <option value="actual" data-i18n="cap_sim_opt_actual">Mevcut Gerçek Oran</option>
+                                                <option value="standard" data-i18n="cap_sim_opt_standard">Standart (~6x)</option>
+                                                <option value="optimized" data-i18n="cap_sim_opt_zstd9">Optimize ZSTD-9 (~11x)</option>
+                                            </select>
+                                        </div>
+                                    </div>
+                                    <div class="storage-metric-grid" style="grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));">
+                                        <div class="storage-metric-box">
+                                            <div class="storage-metric-label" data-i18n="cap_sim_res_per_event">Diskte Olay Başı</div>
+                                            <div class="storage-metric-val" id="cap-sim-out-per-event" style="font-size: 1rem;">-</div>
+                                        </div>
+                                        <div class="storage-metric-box">
+                                            <div class="storage-metric-label" data-i18n="cap_sim_res_daily">Günlük Artış</div>
+                                            <div class="storage-metric-val text-blue" id="cap-sim-out-daily" style="font-size: 1rem;">-</div>
+                                        </div>
+                                        <div class="storage-metric-box">
+                                            <div class="storage-metric-label" data-i18n="cap_sim_res_required">Hedef İçin Gerekli Disk</div>
+                                            <div class="storage-metric-val" id="cap-sim-out-required" style="font-size: 1rem;">-</div>
+                                        </div>
+                                        <div class="storage-metric-box">
+                                            <div class="storage-metric-label" data-i18n="cap_sim_res_host_days">Bu Diskte Saklama</div>
+                                            <div class="storage-metric-val text-green" id="cap-sim-out-host-days" style="font-size: 1rem;">-</div>
+                                        </div>
+                                        <div class="storage-metric-box">
+                                            <div class="storage-metric-label" data-i18n="cap_sim_res_host_events">Bu Diskte Maks. Olay</div>
+                                            <div class="storage-metric-val text-cyan" id="cap-sim-out-host-events" style="font-size: 1rem;">-</div>
+                                        </div>
+                                    </div>
+                                    <div id="cap-sim-verdict" style="margin-top: 8px; font-size: 12px; font-weight: 600;"></div>
                                 </div>
                             </div>
                         </div>
@@ -4845,7 +4994,7 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
                 <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); margin-bottom: 20px;">
                     <div class="stat-card">
                         <div class="stat-header" data-i18n="upd_stat_installed_ver">Installed Version</div>
-                        <div class="stat-value" id="upd-current-version" style="font-size: 1.5rem;">v1.16.1</div>
+                        <div class="stat-value" id="upd-current-version" style="font-size: 1.5rem;">v1.16.2</div>
                         <div class="stat-sub">Valtrivo LogSeal Platform</div>
                     </div>
                     <div class="stat-card">
@@ -9709,13 +9858,14 @@ sudo rm -rf /opt/logger-agent /etc/logger-agent /var/log/logger-agent</pre>
         </div>
     </div>
 
-    <script src="/static/js/marked.min.js?v=1.16.1"></script>
-    <script src="/static/js/translations.js?v=1.16.1"></script>
-    <script src="/static/js/remote-terminal.js?v=1.16.1"></script>
-    <script src="/static/js/remote-rdp.js?v=1.16.1"></script>
-    <script src="/static/js/fim-dlp-policy.js?v=1.16.1"></script>
-    <script src="/static/js/pam-vault.js?v=1.16.1"></script>
-    <script src="/static/js/app.js?v=1.16.1"></script>
-    <script src="/static/js/license.js?v=1.16.1"></script>
+    <script src="/static/js/marked.min.js?v=1.16.2"></script>
+    <script src="/static/js/translations.js?v=1.16.2"></script>
+    <script src="/static/js/remote-terminal.js?v=1.16.2"></script>
+    <script src="/static/js/remote-rdp.js?v=1.16.2"></script>
+    <script src="/static/js/fim-dlp-policy.js?v=1.16.2"></script>
+    <script src="/static/js/pam-vault.js?v=1.16.2"></script>
+    <script src="/static/js/app.js?v=1.16.2"></script>
+    <script src="/static/js/license.js?v=1.16.2"></script>
+    <script src="/static/js/storage-capacity.js?v=1.16.2"></script>
 </body>
 </html>

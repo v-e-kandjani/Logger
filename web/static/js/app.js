@@ -3603,6 +3603,13 @@ function updateStorageUI(storage) {
             metricRunwaySub.textContent = runwaySub;
         }
     }
+
+    if (typeof window.loadStorageCapacityPlanner === 'function' && !window._storageCapLastFetch || (Date.now() - (window._storageCapLastFetch || 0) > 30000)) {
+        if (typeof window.loadStorageCapacityPlanner === 'function') {
+            window._storageCapLastFetch = Date.now();
+            window.loadStorageCapacityPlanner();
+        }
+    }
 }
 
 function initStorageManagement() {

@@ -253,6 +253,11 @@ Valtrivo LogSeal platformunu en son sürüme güncellemek için iki yöntem mevc
 - 🌐 [**Ağ Mimarisi ve Port Gereksinimleri**](docs/PORT_SPECIFICATIONS.tr.md) — Tam port matrisi, veritabanı loopback izolasyonu (PostgreSQL 5432 & ClickHouse 8123/9000), edge proxy daemon WAN çıkışı ve firewall kurulumu.
 - 🚀 [**Yükseltme ve Sıfır Veri Kaybı Bakım Kılavuzu**](UPGRADE.md) — Tek tıkla web güncellemeleri, otomatik yükseltme öncesi veritabanı anlık görüntüleri ve geri alma yönergeleri.
 
+- **v1.16.2** (Aşama 3 — Kesin Depolama Kapasitesi Analizi & Etkileşimli Disk Planlayıcı):
+  - 7 gün bekleyen ve sabit 1. hafta verisine bağlı saklama süresi tahmini, 1. saatten itibaren canlı çalışan kayan pencere (`1s / 24s / 7g`) kapasite motoru (`internal/database/clickhouse/capacity.go`) ile değiştirildi; olay başına ham/sıkıştırılmış byte, toplam/kalan olay kapasitesi, günlük/aylık/yıllık büyüme ve tahmini dolum tarihi hesaplanır.
+  - ClickHouse tabloları, sütunları, Bloom filtre indeksleri, PostgreSQL tabloları, 5651 arşiv klasörü ve canlı optimizasyon tasarruf önerilerini sunan `GET /api/v1/system/storage/capacity` API'si eklendi.
+  - Ana Sayfa Depolama paneline parçalı disk dağılım çubuğu, detaylı tablolar ve etkileşimli **Kapasite Simülatörü (What-If)** (`web/static/js/storage-capacity.js`, TR/EN) eklendi.
+
 - **v1.16.1** (Aşama 2 — Light PAM, HTML5 Guacamole & PatchMon Tamamlama):
   - Dahili HTML5 Guacamole köprü dinleyicisi sıkılaştırıldı (yerelde `127.0.0.1:0` bağlama ve `guacd` IP doğrulaması).
   - Light PAM kasasındaki SSH özel anahtarlarının (`private-key`) HTML5 SSH oturumlarına sunucu taraflı güvenli enjeksiyonu eklendi.

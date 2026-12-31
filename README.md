@@ -264,6 +264,11 @@ curl -O -J "http://localhost:8080/api/v1/archives/download?id=<ARCHIVE_ID>&type=
 - 🌐 [**Network Architecture & Port Specifications**](docs/PORT_SPECIFICATIONS.md) — Complete port matrix, database loopback isolation (PostgreSQL 5432 & ClickHouse 8123/9000), edge proxy daemon WAN egress, and firewall setup.
 - 🚀 [**Upgrade & Zero-Data-Loss Maintenance Guide**](UPGRADE.md) — 1-click web upgrades, automated pre-upgrade database snapshots, and rollback instructions.
 
+- **v1.16.2** (Milestone 3 — Exact Storage Capacity Intelligence & Interactive Disk Planner):
+  - Replaced the 7-day-delayed / frozen week-1 storage estimate with a live rolling capacity engine (`internal/database/clickhouse/capacity.go`) computing exact raw & compressed bytes/event, total & remaining event capacity, daily/monthly/yearly growth, and projected full-disk date starting from Hour 1.
+  - Added full-stack disk breakdown API (`GET /api/v1/system/storage/capacity`) exposing ClickHouse tables, top columns, secondary bloom-filter indexes, partitions, PostgreSQL table footprints, 5651 archive directory usage, and data-backed optimization savings hints.
+  - Added a segmented host disk bar, breakdown tabs, and an interactive **What-If Capacity Planner** (`web/static/js/storage-capacity.js`, full TR/EN localization) in Dashboard Storage Management.
+
 - **v1.16.1** (Milestone 2 — Light PAM, HTML5 Guacamole & PatchMon Completeness):
   - Hardened internal HTML5 Guacamole bridge listener (`127.0.0.1:0` when local + peer IP verification against `guacd`).
   - Added server-side Light PAM SSH private key decryption & injection (`private-key`) into HTML5 SSH sessions.
