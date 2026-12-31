@@ -331,11 +331,17 @@ func (h *Handler) handleEndpointAgents(w http.ResponseWriter, r *http.Request) {
 		agents = []models.EndpointAgent{}
 	}
 
+	var tunnelOnline []string
+	if h.tunnelHub != nil {
+		tunnelOnline = h.tunnelHub.OnlineAgentUUIDs()
+	}
+
 	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"agents": agents,
-		"total":  total,
-		"limit":  limit,
-		"offset": offset,
+		"agents":              agents,
+		"total":               total,
+		"limit":               limit,
+		"offset":              offset,
+		"tunnel_online_uuids": tunnelOnline,
 	})
 }
 

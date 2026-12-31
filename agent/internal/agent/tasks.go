@@ -66,6 +66,42 @@ func (a *Agent) executeTask(ctx context.Context, task models.EndpointTask) {
 			sub.Stdout = fmt.Sprintf("Task %s is not currently running on this agent", targetID)
 		}
 
+	case "remote_shell":
+		var payload struct {
+			SessionID string `json:"session_id"`
+			Cols      int    `json:"cols"`
+			Rows      int    `json:"rows"`
+		}
+		_ = json.Unmarshal(task.PayloadJSON, &payload)
+		if strings.TrimSpace(payload.SessionID) == "" || a.tunnelClient == nil {
+			sub.Status = "failed"
+			sub.ExitCode = 1
+			sub.ErrorMessage = "invalid session_id or tunnel client unavailable"
+		} else {
+			go a.tunnelClient.HandleShellSession(ctx, payload.SessionID, payload.Cols, payload.Rows)
+			sub.Status = "completed"
+			sub.ExitCode = 0
+			sub.Stdout = "Remote shell tunnel session launched: " + payload.SessionID
+		}
+
+	case "remote_tcp":
+		var payload struct {
+			SessionID  string `json:"session_id"`
+			TargetHost string `json:"target_host"`
+			TargetPort int    `json:"target_port"`
+		}
+		_ = json.Unmarshal(task.PayloadJSON, &payload)
+		if strings.TrimSpace(payload.SessionID) == "" || a.tunnelClient == nil {
+			sub.Status = "failed"
+			sub.ExitCode = 1
+			sub.ErrorMessage = "invalid session_id or tunnel client unavailable"
+		} else {
+			go a.tunnelClient.HandleTCPSession(ctx, payload.SessionID, payload.TargetHost, payload.TargetPort)
+			sub.Status = "completed"
+			sub.ExitCode = 0
+			sub.Stdout = fmt.Sprintf("Remote TCP tunnel session launched: %s (port %d)", payload.SessionID, payload.TargetPort)
+		}
+
 	case "patch_dry_run":
 		var payload struct {
 			Scope    string   `json:"scope"`    // security_only, all

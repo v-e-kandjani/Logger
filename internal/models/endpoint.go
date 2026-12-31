@@ -445,6 +445,26 @@ type AgentTaskStreamChunk struct {
 	Done      bool   `json:"done,omitempty"`
 }
 
+// RemoteAccessSession represents an audited interactive remote shell, RDP, or SSH tunnel session.
+type RemoteAccessSession struct {
+	ID           uuid.UUID  `json:"id"`
+	TenantSlug   string     `json:"tenant_slug"`
+	AgentID      uuid.UUID  `json:"agent_id"`
+	AgentUUID    string     `json:"agent_uuid"`
+	Hostname     string     `json:"hostname"`
+	Protocol     string     `json:"protocol"` // shell, rdp_native, rdp_html5, ssh
+	TargetPort   int        `json:"target_port"`
+	StartedBy    string     `json:"started_by"`
+	SourceIP     string     `json:"source_ip"`
+	Status       string     `json:"status"` // pending, active, closed, failed, terminated
+	BytesTX      int64      `json:"bytes_tx"`
+	BytesRX      int64      `json:"bytes_rx"`
+	StartedAt    time.Time  `json:"started_at"`
+	ConnectedAt  *time.Time `json:"connected_at,omitempty"`
+	EndedAt      *time.Time `json:"ended_at,omitempty"`
+	ErrorMessage string     `json:"error_message,omitempty"`
+}
+
 type PatchComplianceSummary struct {
 	CompliancePct       float64 `json:"compliance_pct"`
 	TotalPatches        int     `json:"total_patches"`

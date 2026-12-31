@@ -18,6 +18,7 @@ import (
 	"github.com/syslog-platform/logger/agent/internal/netmon"
 	"github.com/syslog-platform/logger/agent/internal/ransomware"
 	"github.com/syslog-platform/logger/agent/internal/transport"
+	agenttunnel "github.com/syslog-platform/logger/agent/internal/tunnel"
 	"github.com/syslog-platform/logger/agent/internal/updater"
 	"github.com/syslog-platform/logger/agent/internal/version"
 	"github.com/syslog-platform/logger/internal/models"
@@ -42,6 +43,7 @@ type Agent struct {
 	netmonScanner            *netmon.Scanner
 	ransomTicker             *time.Ticker
 	shield                   *ransomware.Shield
+	tunnelClient             *agenttunnel.Client
 	runningTasks             sync.Map // taskID string -> context.CancelFunc
 	upgradeMu                sync.Mutex
 	isUpgrading              bool
@@ -159,7 +161,16 @@ func (a *Agent) Run(ctx context.Context) error {
 	a.ransomTicker = time.NewTicker(ransomInterval)
 	defer a.ransomTicker.Stop()
 
-	// Initial heartbeat, inventory, FIM, DLP, EDR, NetMon & Anti-Ransomware scans
+	// Initial heartbeat, inventory, FIM, DLP, EDR, NetMon, Anti-Ransomware & Outbound Control Tunnel
+	a.tunnelClient = agenttunnel.NewClient(
+		a.cfg.ServerURL,
+		a.identity.AuthToken,
+		a.identity.AgentUUID,
+		true,
+		func() { a.sendHeartbeat(ctx) },
+	)
+	go a.tunnelClient.RunControlLoop(ctx)
+
 	a.sendHeartbeat(ctx)
 	go a.sendInventory(ctx)
 	go a.sendFIMScan(ctx)

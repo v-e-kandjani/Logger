@@ -8,16 +8,16 @@ import (
 )
 
 const (
-	DefaultVersion     = "v1.14.1"
+	DefaultVersion     = "v1.14.2"
 	DefaultBuildDate   = "2026-12-31"
-	DefaultCommitSHA   = "8fb6014"
-	LatestAgentVersion = "v0.1.15"
+	DefaultCommitSHA   = "cfe55b5"
+	LatestAgentVersion = "v0.1.16"
 )
 
 var (
-	Version   = "v1.14.1"
+	Version   = "v1.14.2"
 	BuildDate = "2026-12-31"
-	CommitSHA = "8fb6014"
+	CommitSHA = "cfe55b5"
 	Platform  = "Valtrivo LogSeal"
 	Company   = "Valtrivo"
 	Tagline   = "Her kayıt, zamanıyla kanıt."
@@ -84,7 +84,7 @@ func ReloadRuntimeVersion() {
 							CommitSHA = v
 						}
 					case "VERSION":
-						if v != "" && v != "unknown" {
+						if v != "" && v != "unknown" && IsAgentVersionNewer(v, Version) {
 							Version = v
 						}
 					case "BUILD_DATE":

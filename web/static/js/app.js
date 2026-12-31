@@ -8913,6 +8913,7 @@ async function loadEndpointAgents() {
         if (!res.ok) throw new Error('Ajanlar yüklenemedi');
         const data = await res.json();
         const agents = data.agents || [];
+        const tunnelOnlineSet = new Set(data.tunnel_online_uuids || []);
 
         const t = window.i18n ? window.i18n.t.bind(window.i18n) : (k) => k;
         if (agents.length === 0) {
@@ -8981,12 +8982,18 @@ async function loadEndpointAgents() {
             const isolatedBadge = a.is_isolated
                 ? `<span class="badge" style="background: rgba(239, 68, 68, 0.2); color: #ef4444; border: 1px solid rgba(239, 68, 68, 0.4); animation: pulse 2s infinite; font-weight: 700; font-size: 10px; margin-left: 6px;">🛡️ ${t('endpoint_isolated_badge')}</span>`
                 : '';
+            const tunnelBadge = tunnelOnlineSet.has(a.agent_uuid)
+                ? `<span class="badge" style="background: rgba(34, 211, 238, 0.15); color: #22d3ee; border: 1px solid rgba(34, 211, 238, 0.35); font-size: 9.5px; margin-left: 6px;" title="${escapeHtml(t('remote_tunnel_online_tip'))}">⚡ Tunnel</span>`
+                : '';
+            const safeHostArg = escapeHtml(a.hostname || a.ip_address || '').replace(/'/g, '&#39;');
+            const safeOsArg = escapeHtml(a.os_type || '').replace(/'/g, '&#39;');
 
             return `
                 <tr>
                     <td>
                         <div style="font-weight: 600; display: flex; align-items: center; flex-wrap: wrap;">
                             <span>${escapeHtml(a.hostname || t('status_unknown'))}</span>
+                            ${tunnelBadge}
                             ${isolatedBadge}
                         </div>
                         <div style="font-size: 10.5px; color: var(--text-muted); font-family: var(--font-mono);">${escapeHtml(a.ip_address || '-')} • ${escapeHtml(a.agent_uuid)}</div>
@@ -9001,8 +9008,9 @@ async function loadEndpointAgents() {
                     <td style="font-size: 11.5px; color: var(--text-muted);">${relativeTime}</td>
                     <td style="white-space: nowrap;">
                         <button class="btn btn-sm btn-outline" onclick="inspectEndpointAgent('${a.id}')">${t('btn_inspect_agent')}</button>
-                        <button class="btn btn-sm btn-outline" style="margin-left: 4px; color: #f59e0b; border-color: rgba(245, 158, 11, 0.4);" onclick="openActiveResponseModal('${a.id}', '${escapeHtml(a.hostname || a.ip_address)}', ${a.is_isolated ? 'true' : 'false'})" title="${t('endpoint_active_response_title')}">🛡️</button>
-                        <button class="btn btn-sm btn-outline" style="margin-left: 4px;" onclick="openAssignPolicyModal('${a.agent_uuid}', '${escapeHtml(a.hostname || a.ip_address)}', '${a.policy_id || ''}')" title="${t('btn_assign_policy')}">📋</button>
+                        <button class="btn btn-sm btn-outline" style="margin-left: 4px; color: #22d3ee; border-color: rgba(34, 211, 238, 0.45); font-family: var(--font-mono); font-weight: 700;" onclick="openRemoteShellModal('${a.id}', '${safeHostArg}', '${safeOsArg}')" title="${escapeHtml(t('btn_remote_shell_tip'))}">&gt;_</button>
+                        <button class="btn btn-sm btn-outline" style="margin-left: 4px; color: #f59e0b; border-color: rgba(245, 158, 11, 0.4);" onclick="openActiveResponseModal('${a.id}', '${safeHostArg}', ${a.is_isolated ? 'true' : 'false'})" title="${t('endpoint_active_response_title')}">🛡️</button>
+                        <button class="btn btn-sm btn-outline" style="margin-left: 4px;" onclick="openAssignPolicyModal('${a.agent_uuid}', '${safeHostArg}', '${a.policy_id || ''}')" title="${t('btn_assign_policy')}">📋</button>
                     </td>
                 </tr>
             `;

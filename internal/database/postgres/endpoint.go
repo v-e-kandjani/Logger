@@ -365,6 +365,9 @@ func (db *DB) EnsureEndpointSchema(ctx context.Context) error {
 	if err := db.EnsurePatchMonSchema(ctx); err != nil {
 		return fmt.Errorf("ensuring PatchMon schema: %w", err)
 	}
+	if err := db.EnsureRemoteAccessSchema(ctx); err != nil {
+		return fmt.Errorf("ensuring Remote Access schema: %w", err)
+	}
 
 	// Backfill missing title and vendor for patches
 	_, _ = db.pool.Exec(ctx, `

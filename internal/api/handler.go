@@ -38,6 +38,7 @@ import (
 	"github.com/syslog-platform/logger/internal/syslog/pipeline"
 	"github.com/syslog-platform/logger/internal/ti"
 	"github.com/syslog-platform/logger/internal/timestamp"
+	"github.com/syslog-platform/logger/internal/tunnel"
 	"github.com/syslog-platform/logger/internal/ueba"
 	"github.com/syslog-platform/logger/internal/version"
 )
@@ -84,6 +85,7 @@ type Handler struct {
 	tiEngine         *ti.Engine
 	uebaEngine       *ueba.Engine
 	taskStreamHub    *TaskStreamHub
+	tunnelHub        *tunnel.Hub
 
 	manualArchiving   atomic.Bool
 	archiveMu         sync.Mutex
@@ -152,6 +154,7 @@ func NewHandler(
 		resultCache:      cache.GetResultCache(),
 		quotaEnforcer:    quota.NewQuotaEnforcer(pg),
 		taskStreamHub:    NewTaskStreamHub(),
+		tunnelHub:        tunnel.NewHub(),
 	}
 
 	if ae != nil {
@@ -337,6 +340,8 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/agent/v1/ransomware", h.requireAgentAuth(h.handleEndpointAgentRansomware))
 	mux.HandleFunc("/api/agent/v1/tasks/result", h.requireAgentAuth(h.handleAgentTaskResult))
 	mux.HandleFunc("/api/agent/v1/tasks/stream", h.requireAgentAuth(h.handleAgentTaskStream))
+	mux.HandleFunc("/api/agent/v1/control", h.requireAgentAuth(h.handleAgentControlWS))
+	mux.HandleFunc("/api/agent/v1/tunnel/connect", h.requireAgentAuth(h.handleAgentTunnelConnect))
 
 	// Protected Endpoint Security Administrative Endpoints
 	mux.HandleFunc("/api/v1/endpoint/dashboard", h.requireAuth(h.handleEndpointDashboard))
@@ -429,6 +434,12 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/endpoint/tasks/stream", h.requireAuth(h.handleEndpointTaskStreamWS))
 	mux.HandleFunc("/api/v1/endpoint/tasks/cancel", h.requireRoles(h.handleEndpointTaskCancel, "Security Analyst", "TenantAdmin"))
 	mux.HandleFunc("/api/v1/endpoint/tasks/", h.requireAuth(h.handleEndpointTaskDetail))
+
+	// Remote Access Reverse Proxy Tunnel & Interactive Shell (Milestone 3)
+	mux.HandleFunc("/api/v1/endpoint/remote/shell/start", h.requireRoles(h.handleRemoteShellStart, "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/endpoint/remote/shell/ws", h.requireRoles(h.handleRemoteShellWS, "Security Analyst", "TenantAdmin"))
+	mux.HandleFunc("/api/v1/endpoint/remote/sessions", h.requireAuth(h.handleRemoteSessionsList))
+	mux.HandleFunc("/api/v1/endpoint/remote/sessions/terminate", h.requireRoles(h.handleRemoteSessionTerminate, "Security Analyst", "TenantAdmin"))
 	mux.HandleFunc("/api/v1/endpoint/agents/upgrade", h.requireRoles(h.handleEndpointAgentUpgradeOne, "Security Analyst", "TenantAdmin"))
 	mux.HandleFunc("/api/v1/endpoint/agents/upgrade-all", h.requireRoles(h.handleEndpointAgentUpgradeAll, "Security Analyst", "TenantAdmin"))
 	mux.HandleFunc("/api/v1/endpoint/agents/binaries", h.requireAuth(h.handleEndpointAgentBinaries))
